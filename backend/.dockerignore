@@ -1,0 +1,12 @@
+# Allowlist: the build context holds only what the image needs, so .venv, .env,
+# tests and caches can never leak into it.
+*
+!pyproject.toml
+!uv.lock
+!src/
+# LLM profiles (llm.toml): settings only, the keys arrive as compose secrets.
+!config/
+# The agent's system prompt (prompts/system.md), read at startup.
+!prompts/
+# Re-exclude bytecode that the allowlisted src/ may contain locally.
+**/__pycache__

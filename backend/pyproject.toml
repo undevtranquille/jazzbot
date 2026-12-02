@@ -1,0 +1,59 @@
+[project]
+name = "jazzbot"
+version = "0.1.0"
+description = "Conversational jazz agent (FastAPI + PostgreSQL)."
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "fastapi>=0.165.0",
+    "httpx2>=2.16.2",
+    "openai>=3.55.1",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "uvicorn>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+# CI's setup-uv reads the uv version from here. Bump it together with the
+# uv_build range above, the Dockerfile COPY --from and the .devcontainer/Dockerfile COPY --from.
+required-version = "==0.13.9"
+# Cooldown: releases younger than 7 days are held back here,
+# never in [project] dependencies. Drop each pin once newer releases are 7 days old.
+constraint-dependencies = ["openai==3.55.1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# --strict-markers: a typo in a marker name fails the run instead of only warning.
+addopts = "--strict-markers"
+markers = ["integration: depends on external services (DB, ...)"]
+
+[tool.coverage.run]
+# Measure the installed package by name, so the src/ layout needs no path setting.
+source_pkgs = ["jazzbot"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.mypy]
+strict = true
+# Ships with pydantic: lets mypy know BaseSettings fields can come from the env,
+# so Settings() is not flagged for missing required arguments.
+plugins = ["pydantic.mypy"]
+
+[dependency-groups]
+dev = [
+    "coverage>=7.17.5",
+    "httpx>=0.28.1",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff.lint]
+# Ruff defaults plus T20: no print(), so output goes through logging (one JSON
+# line per event on stdout), never stray text.
+extend-select = ["T20"]

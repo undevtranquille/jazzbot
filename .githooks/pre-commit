@@ -1,0 +1,3 @@
+#!/bin/sh
+# Same as `make lint`, which CI runs inside `make check`: problems are caught before the commit exists.
+exec make lint

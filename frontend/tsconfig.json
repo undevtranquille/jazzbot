@@ -1,0 +1,17 @@
+{
+  // One config for app, tests and vite.config.ts: no project references needed.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "types": ["vite/client"],
+    // vite.config.ts and a test import package.json for the version.
+    "resolveJsonModule": true,
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts"]
+}

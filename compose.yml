@@ -1,0 +1,74 @@
+# Local stack, started from the host with `make up`: JAZZBOT_SECRETS_DIR must hold
+# the files db_password and llm_api_key.
+# .devcontainer/compose.yml includes this file: keep the `db` and `db_password` names.
+# Never add DB_PASSWORD to an `environment:` block: env vars override the secret
+# file, and they show in plain text in `docker inspect`.
+
+services:
+  db:
+    # pgvector/pgvector:pg16, same digest as the CI integration job: bump both.
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    environment:
+      POSTGRES_USER: jazzbot
+      POSTGRES_DB: jazzbot
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # No `ports:` on purpose: only the api reaches the DB, over the compose network.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "jazzbot", "-d", "jazzbot"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  api:
+    build:
+      context: ./backend
+      # make exports GIT_SHA; a bare `docker compose up` falls back to unknown.
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    environment:
+      DB_HOST: db
+      JAZZBOT_LLM_PROFILE: dev
+    secrets:
+      - db_password
+      - llm_api_key
+    # Loopback only. Host port 8080: the dev container forwards 8000 for `make run`.
+    ports:
+      - "127.0.0.1:8080:8000"
+    read_only: true
+    # Writable scratch space for the stdlib's tempfile; everything else is read-only.
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # The slim image has no curl. urlopen raises on any non-2xx (503 included),
+      # so the exit code is non-zero until the DB answers.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+secrets:
+  db_password:
+    file: ${JAZZBOT_SECRETS_DIR:?set JAZZBOT_SECRETS_DIR to the directory holding db_password}/db_password
+  # The dev container includes this file but never starts api: the key is never mounted there.
+  llm_api_key:
+    file: ${JAZZBOT_SECRETS_DIR}/llm_api_key
+
+volumes:
+  pgdata:

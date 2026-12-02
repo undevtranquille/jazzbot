@@ -1,0 +1,131 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The mock LLM for every job: no network, and no LLM key in GitHub.
+  JAZZBOT_LLM_PROFILE: test
+
+jobs:
+  # Backend and frontend in one job: each make target has one line per component.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version-file: backend/pyproject.toml
+          enable-cache: true
+          # The lockfile is not at the repo root, so point the cache key at it.
+          cache-dependency-glob: backend/uv.lock
+      # Every make-based job needs Node: `make install` runs `npm ci`.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # Same entry point as local development: CI runs exactly what `make check` runs.
+      - name: Install
+        run: make install
+      # Registry signatures and provenance of every package in the npm lockfile.
+      - name: Verify npm signatures
+        working-directory: frontend
+        run: npm audit signatures
+      # Known advisories of the shipped (runtime) tree, high and critical only: dev-only
+      # findings never reach the bundle.
+      - name: Audit runtime npm dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+      - name: Check
+        run: make check
+      - name: Build
+        run: make build
+
+  # The squash commit takes the PR title: check it with the commit-msg hook.
+  # A re-run replays the original event and its old title: after fixing the title,
+  # close and reopen the PR.
+  title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check the PR title
+        # Through env, never interpolated in the script: the title is untrusted input.
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        # The hook lets git's own subjects through; a PR title must never be one of them
+        # (Revert stays allowed: the release helper hides it from the changelog).
+        run: |
+          case "$PR_TITLE" in
+            'Merge '* | 'fixup! '* | 'squash! '*)
+              echo "title: use a Conventional Commits type, got: $PR_TITLE" >&2
+              exit 1 ;;
+          esac
+          printf '%s\n' "$PR_TITLE" > "$RUNNER_TEMP/pr-title"
+          sh .githooks/commit-msg "$RUNNER_TEMP/pr-title"
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        # Same digest as compose.yml, which Dependabot bumps: bump both.
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: jazzbot
+          POSTGRES_DB: jazzbot
+          # Dummy value for a throwaway CI database: not a secret.
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        ports:
+          # Loopback only, as for every published port in this repo.
+          - 127.0.0.1:5432:5432
+        # Jobs start only once the DB accepts connections.
+        options: >-
+          --health-cmd "pg_isready -U jazzbot -d jazzbot"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      # The address the port is published on: localhost may resolve to ::1 first.
+      DB_HOST: 127.0.0.1
+      # Dummy value for a throwaway CI database: not a secret.
+      DB_PASSWORD: ci-only-not-a-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version-file: backend/pyproject.toml
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      # Every make-based job needs Node: `make install` runs `npm ci`.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: make install
+      - name: Integration tests
+        run: make test-integration
+
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Plain docker CLI from the runner, no third-party action: proves the Dockerfile,
+      # the build context and `uv sync --locked` still work. Nothing is pushed.
+      - name: Build the backend image
+        run: docker build --build-arg GIT_SHA="$(git rev-parse --short=12 HEAD)" --tag jazzbot-api:ci backend

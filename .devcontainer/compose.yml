@@ -1,0 +1,44 @@
+# Dev container stack: the root compose.yml (db is defined only there) plus `dev`.
+# Its own project name gives it its own volumes and network: it never touches the
+# host stack's data.
+name: jazzbot-devcontainer
+
+include:
+  # A path list is merged like `docker compose -f a -f b`: the second file swaps the
+  # secret's source for the dummy password versioned in this folder.
+  - path:
+      - ../compose.yml
+      - compose.db-password.yml
+    # Relative paths of both files resolve from the repo root, as for `make up`.
+    project_directory: ..
+    # Placeholder so ../compose.yml interpolates when the host shell does not export
+    # JAZZBOT_SECRETS_DIR. A host value takes precedence, but the path it builds is
+    # replaced by compose.db-password.yml anyway: the real secret is never mounted.
+    env_file: compose.env
+
+services:
+  dev:
+    build: .
+    container_name: jazzbot-dev
+    # No main process of its own: keep the container alive for VS Code.
+    command: sleep infinity
+    environment:
+      DB_HOST: db
+    # Same mechanism as the api: /run/secrets/db_password, never an env var
+    # (env vars override the secret file and show in `docker inspect`).
+    secrets:
+      - db_password
+    volumes:
+      - ..:/workspaces/jazzbot
+      - claude-config:/home/vscode/.claude
+    # Not service_healthy, and not required: if db is stopped or failing, compose
+    # only warns and the dev container still opens (/ready then answers 503).
+    depends_on:
+      db:
+        condition: service_started
+        required: false
+
+volumes:
+  claude-config:
+    # Fixed name: an existing volume keeps the Claude Code login and memory.
+    name: jazzbot-claude-config

@@ -1,0 +1,75 @@
+# Single entry point: one line per component per target.
+
+.DEFAULT_GOAL := help
+
+# One commit SHA for every target: the API reads GIT_SHA (make run, the image build arg
+# via compose), the frontend build reads VITE_GIT_SHA. 12 characters, as in CI.
+export GIT_SHA ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+export VITE_GIT_SHA = $(GIT_SHA)
+
+.PHONY: help install run run-web fmt lint test test-integration check build up down smoke release-dry release tag
+
+help: ## Show this help
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
+
+install: ## Install locked dependencies and enable the git hooks
+	cd backend && uv sync --locked
+	cd frontend && npm ci
+	git config core.hooksPath .githooks
+
+# The dev container holds no LLM key: only the mock profile can start here.
+run: ## Start the API with auto-reload on http://localhost:8000 (mock LLM)
+	cd backend && JAZZBOT_LLM_PROFILE=test uv run uvicorn jazzbot.main:app --reload
+
+run-web: ## Start the frontend dev server on http://localhost:5173
+	cd frontend && npm run dev
+
+fmt: ## Auto-fix lint issues and format the code
+	cd backend && uv run ruff check --fix && uv run ruff format
+	cd frontend && npm run format
+
+# Key scan (PEM private keys, Groq keys): `!` turns a git grep match into a failure.
+# Neither regex matches its own text, so this file never flags itself.
+lint: ## Check lint, formatting, and that no private key is tracked
+	! git grep -nIE -e 'BEGIN [A-Z ]*PRIVATE KEY' -e 'gsk_[A-Za-z0-9]{20,}'
+	cd backend && uv run ruff check && uv run ruff format --check
+	cd frontend && npm run lint
+
+test: ## Run tests with coverage (no database needed)
+	cd backend && uv run coverage run -m pytest -m "not integration" && uv run coverage report
+	cd frontend && npm test
+
+# No coverage: CI already reports it for the unit suite.
+test-integration: ## Run integration tests against PostgreSQL (dev container db or CI)
+	cd backend && uv run pytest -m integration
+
+check: lint test ## Run lint, test and type checks: mypy, vue-tsc (as CI)
+	cd backend && uv run mypy src
+	cd frontend && npm run typecheck
+
+build: ## Build the frontend bundle into frontend/dist
+	cd frontend && npm run build
+
+# --wait returns once healthy. Check the secret files first: compose would mount
+# a missing one as an empty root-owned directory.
+up: ## Build and start the local stack (host only), wait until healthy
+	@for f in db_password llm_api_key; do test -f "$$JAZZBOT_SECRETS_DIR/$$f" || { echo "missing $$JAZZBOT_SECRETS_DIR/$$f: set JAZZBOT_SECRETS_DIR to a directory holding the files db_password and llm_api_key" >&2; exit 1; }; done
+	docker compose up --build --detach --wait
+
+# No --volumes: deleting the database data stays an explicit, manual choice.
+down: ## Stop the local stack (keeps the database volume)
+	docker compose down
+
+smoke: ## Check /ready, then two /v1/chat turns against the real LLM (running stack)
+	sh scripts/smoke.sh
+
+# The release helper: POSIX sh, git, uv and npm.
+# None of these targets pushes: each prints the push command instead.
+release-dry: ## Print the next version and its changelog section; change nothing
+	sh scripts/release.sh --dry-run
+
+release: ## Bump the versions and CHANGELOG.md, commit on release/vX.Y.Z (no push)
+	sh scripts/release.sh
+
+tag: ## Tag the merged release commit on main, or the baseline if no tag exists (no push)
+	sh scripts/release.sh tag

@@ -1,0 +1,39 @@
+# LLM profiles, chosen by JAZZBOT_LLM_PROFILE (no default: startup fails without it).
+# api_key_secret: the file name of the key in the secrets directory (/run/secrets
+# by default), never the key itself and never a path.
+# log_content: whether llm.call traces carry message texts, responses and tool
+# arguments. prod must stay false (GDPR): tests/test_llm_config.py enforces it.
+# max_completion_tokens (output cap, cost) and reasoning_effort: optional, unset
+# means not sent. Reasoning tokens count against the output cap.
+
+[profiles.test]
+# Deterministic responses from an in-process mock transport: no network, no key.
+mock = true
+base_url = "http://llm.mock.invalid/v1"
+model = "mock-model"
+timeout = 5.0
+max_retries = 0
+log_content = true
+
+[profiles.dev]
+mock = false
+base_url = "https://api.groq.com/openai/v1"
+# Production model on console.groq.com/docs/models.
+model = "openai/gpt-oss-120b"
+timeout = 30.0
+max_retries = 2
+log_content = true
+max_completion_tokens = 600
+reasoning_effort = "low"
+api_key_secret = "llm_api_key"
+
+[profiles.prod]
+mock = false
+base_url = "https://api.groq.com/openai/v1"
+model = "openai/gpt-oss-120b"
+timeout = 30.0
+max_retries = 2
+log_content = false
+max_completion_tokens = 600
+reasoning_effort = "low"
+api_key_secret = "llm_api_key"

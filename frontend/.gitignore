@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Local env overrides (Vite's .env.*.local): never committed.
+*.local
