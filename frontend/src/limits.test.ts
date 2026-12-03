@@ -20,23 +20,13 @@ test.each([
 })
 
 test('user cap: 100 words pass, 101 do not', () => {
-  expect(overCap(words(100), 'user')).toBe(false)
-  expect(overCap(words(101), 'user')).toBe(true)
+  expect(overCap(words(100))).toBe(false)
+  expect(overCap(words(101))).toBe(true)
 })
 
 test('user cap: 1000 characters pass, 1001 do not, counted in code points', () => {
-  expect(overCap('x'.repeat(1000), 'user')).toBe(false)
-  expect(overCap('x'.repeat(1001), 'user')).toBe(true)
+  expect(overCap('x'.repeat(1000))).toBe(false)
+  expect(overCap('x'.repeat(1001))).toBe(true)
   // 2000 UTF-16 units, but 1000 code points, as Python's len() counts them.
-  expect(overCap('😀'.repeat(1000), 'user')).toBe(false)
-})
-
-test('assistant cap: 500 words pass, 501 do not', () => {
-  expect(overCap(words(500), 'assistant')).toBe(false)
-  expect(overCap(words(501), 'assistant')).toBe(true)
-})
-
-test('assistant cap: 5000 characters pass, 5001 do not', () => {
-  expect(overCap('x'.repeat(5000), 'assistant')).toBe(false)
-  expect(overCap('x'.repeat(5001), 'assistant')).toBe(true)
+  expect(overCap('😀'.repeat(1000))).toBe(false)
 })

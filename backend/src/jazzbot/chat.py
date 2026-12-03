@@ -1,64 +1,59 @@
-"""POST /v1/chat: one agent run over the history the client re-sends each call."""
+"""POST /v1/chat and the guest's conversation, kept by the server (GET, DELETE)."""
 
-from typing import Annotated, Literal
+from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel
 
+from jazzbot import traces
 from jazzbot.agent import Agent, AgentStepLimit
 from jazzbot.auth import require_token
+from jazzbot.conversations import Conversations
 from jazzbot.llm import LLMError
 
 # Caps bounding the demo's cost, checked by validation (422) before any LLM call.
-MAX_MESSAGES = 10
 MAX_USER_WORDS = 100
-# Assistant messages come from the client and can be forged: capped too, higher.
-MAX_ASSISTANT_WORDS = 500
 # Char cap = this × word cap, so a long word without spaces is still caught.
 CHARS_PER_WORD = 10
+# A longer reply is cut: it is kept in memory and sent back to the LLM each turn.
+MAX_REPLY_CHARS = 5000
 STEP_LIMIT_REPLY = "I couldn't reach a conclusion. Try asking a simpler question."
 
 router = APIRouter()
 
 
-def _capped(words: int) -> AfterValidator:
-    def check(content: str) -> str:
-        # Characters first, so split() never runs on an oversized string.
-        if len(content) > words * CHARS_PER_WORD:
-            raise ValueError(f"more than {words * CHARS_PER_WORD} characters")
-        if len(content.split()) > words:
-            raise ValueError(f"more than {words} words")
-        return content
-
-    return AfterValidator(check)
-
-
-class UserMessage(BaseModel):
-    role: Literal["user"]
-    content: Annotated[str, _capped(MAX_USER_WORDS)]
-
-
-class AssistantMessage(BaseModel):
-    role: Literal["assistant"]
-    content: Annotated[str, _capped(MAX_ASSISTANT_WORDS)]
-
-
-# The role picks the model: any other role (system, tool, ...) is a 422.
-ChatMessage = Annotated[UserMessage | AssistantMessage, Field(discriminator="role")]
+def _check_message(message: str) -> str:
+    # Characters first, so split() never runs on an oversized string.
+    if len(message) > MAX_USER_WORDS * CHARS_PER_WORD:
+        raise ValueError(f"more than {MAX_USER_WORDS * CHARS_PER_WORD} characters")
+    words = len(message.split())
+    if words == 0:
+        raise ValueError("empty message")
+    if words > MAX_USER_WORDS:
+        raise ValueError(f"more than {MAX_USER_WORDS} words")
+    return message
 
 
 class ChatRequest(BaseModel):
-    messages: list[ChatMessage] = Field(min_length=1, max_length=MAX_MESSAGES)
-
-    @model_validator(mode="after")
-    def _ends_with_user(self) -> ChatRequest:
-        if self.messages[-1].role != "user":
-            raise ValueError("the last message must be a user message")
-        return self
+    message: Annotated[str, AfterValidator(_check_message)]
+    conversation_id: UUID | None = None  # none: start a new conversation
 
 
 class ChatResponse(BaseModel):
+    # First: scripts/smoke.sh reads it from the start of the body.
+    conversation_id: UUID
     reply: str
+
+
+class StoredMessage(BaseModel):
+    role: str
+    content: str
+
+
+class ConversationResponse(BaseModel):
+    conversation_id: UUID
+    messages: list[StoredMessage]
 
 
 def get_agent(request: Request) -> Agent:
@@ -66,17 +61,56 @@ def get_agent(request: Request) -> Agent:
     return agent
 
 
-# In the decorator: chat needs a valid token, not yet its `sub`.
-@router.post("/chat", dependencies=[Depends(require_token)])
+def get_conversations(request: Request) -> Conversations:
+    conversations: Conversations = request.app.state.conversations
+    return conversations
+
+
+Sub = Annotated[str, Depends(require_token)]
+Memory = Annotated[Conversations, Depends(get_conversations)]
+
+
+# These routes stay `async def`: Conversations relies on it.
+@router.post("/chat")
 async def chat(
-    body: ChatRequest, agent: Annotated[Agent, Depends(get_agent)]
+    body: ChatRequest,
+    sub: Sub,
+    conversations: Memory,
+    agent: Annotated[Agent, Depends(get_agent)],
 ) -> ChatResponse:
+    conversation = conversations.begin(sub, body.conversation_id)
+    trace_token = traces.conversation_id.set(str(conversation.id))
+    # Fixed body: the endpoint is public, and the error type is already traced.
+    unavailable = HTTPException(status_code=503, detail="LLM unavailable")
+    question = {"role": "user", "content": body.message}
     try:
-        reply = await agent.run([message.model_dump() for message in body.messages])
+        reply = await agent.run([*conversation.messages, question])
+        if not reply.strip():
+            # The model wrote nothing: storing it would leave a question unanswered.
+            raise unavailable
+        reply = reply[:MAX_REPLY_CHARS]
+        conversations.save(conversation, question, reply)
     except AgentStepLimit:
         # The model did not conclude, the server did not fail: a fixed reply, 200.
-        return ChatResponse(reply=STEP_LIMIT_REPLY)
+        reply = STEP_LIMIT_REPLY
+        conversations.save(conversation, question, reply)
     except LLMError:
-        # Fixed body: the endpoint is public, and the error type is already traced.
-        raise HTTPException(status_code=503, detail="LLM unavailable") from None
-    return ChatResponse(reply=reply)
+        raise unavailable from None
+    finally:
+        conversations.end(conversation)
+        traces.conversation_id.reset(trace_token)
+    return ChatResponse(conversation_id=conversation.id, reply=reply)
+
+
+@router.get("/conversation")
+async def read_conversation(sub: Sub, conversations: Memory) -> ConversationResponse:
+    conversation = conversations.get(sub)
+    return ConversationResponse(
+        conversation_id=conversation.id,
+        messages=[StoredMessage.model_validate(m) for m in conversation.messages],
+    )
+
+
+@router.delete("/conversation", status_code=204)
+async def delete_conversation(sub: Sub, conversations: Memory) -> None:
+    conversations.delete(sub)

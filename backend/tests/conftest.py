@@ -1,4 +1,4 @@
-"""Suite-wide fixtures: the mock LLM profile, and a stream that captures traces."""
+"""Suite-wide fixtures: mock LLM profile, captured traces, empty conversations."""
 
 import io
 from collections.abc import Iterator
@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from jazzbot import traces
+from jazzbot.conversations import Conversations
 from jazzbot.llm_config import ActiveProfile, LLMSettings, load_profile
+from jazzbot.main import app
 
 CONFIG = Path(__file__).parents[1] / "config" / "llm.toml"
 
@@ -33,3 +35,25 @@ def profile(tmp_path: Path) -> ActiveProfile:
             JAZZBOT_LLM_PROFILE="test", llm_config=CONFIG, llm_secrets_dir=tmp_path
         )
     )
+
+
+class Clock:
+    """Simulated seconds: a test moves `now` forward instead of waiting."""
+
+    now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture(autouse=True)
+def conversations(clock: Clock) -> Iterator[None]:
+    # What the lifespan builds. The app is module-global: each test starts empty.
+    app.state.conversations = Conversations(clock)
+    yield
+    del app.state.conversations

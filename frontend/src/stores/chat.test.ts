@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { jsonResponse, sentBodies, storeToken } from '../testing'
+import { calls, chatReply, jsonResponse, sentBodies, status, storeToken } from '../testing'
 import { useChatStore } from './chat'
 
 beforeEach(() => {
@@ -9,18 +9,17 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const ok = (reply: string) => jsonResponse(200, { reply })
-const down = () => jsonResponse(503, { detail: 'LLM unavailable' })
-const user = (content: string) => ({ role: 'user', content })
-const assistant = (content: string) => ({ role: 'assistant', content })
+const ok = chatReply
+const down = () => status(503)
+const body = (message: string, conversation_id: string | null) => ({ message, conversation_id })
 
-test('two turns: each request carries the exact history', async () => {
+test('each request carries only the new message and the id', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(ok('R1')).mockResolvedValueOnce(ok('R2'))
   vi.stubGlobal('fetch', fetch)
   const chat = useChatStore()
   await chat.send('Q1')
   await chat.send('Q2')
-  expect(sentBodies(fetch)).toEqual([[user('Q1')], [user('Q1'), assistant('R1'), user('Q2')]])
+  expect(sentBodies(fetch)).toEqual([body('Q1', null), body('Q2', 'c-1')])
   expect(chat.messages.map((m) => [m.role, m.content, m.status])).toEqual([
     ['user', 'Q1', 'sent'],
     ['assistant', 'R1', 'sent'],
@@ -29,7 +28,7 @@ test('two turns: each request carries the exact history', async () => {
   ])
 })
 
-test('error then retry resends the same history', async () => {
+test('error then retry resends the same message', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(down()).mockResolvedValueOnce(ok('R1'))
   vi.stubGlobal('fetch', fetch)
   const chat = useChatStore()
@@ -37,30 +36,33 @@ test('error then retry resends the same history', async () => {
   expect(chat.messages.at(-1)).toMatchObject({ status: 'error', error: 'unavailable' })
   expect(chat.canRetry).toBe(true)
   await chat.retry()
-  expect(sentBodies(fetch)[1]).toEqual([user('Q1')])
+  expect(sentBodies(fetch)[1]).toEqual(body('Q1', null))
   expect(chat.messages.map((m) => [m.content, m.status])).toEqual([
     ['Q1', 'sent'],
     ['R1', 'sent'],
   ])
 })
 
-test('a new message after an error: the failed one stays shown, is not sent, no retry', async () => {
+test('a new message after an error: the failed one stays shown, no retry', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(down()).mockResolvedValueOnce(ok('R2'))
   vi.stubGlobal('fetch', fetch)
   const chat = useChatStore()
   await chat.send('Q1')
   await chat.send('Q2')
-  expect(sentBodies(fetch)[1]).toEqual([user('Q2')])
   expect(chat.messages[0]).toMatchObject({ content: 'Q1', status: 'error' })
   expect(chat.canRetry).toBe(false)
 })
 
-test('no retry on invalid: the same request would fail the same way', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(422, { detail: [] })))
+test.each([
+  [422, 'invalid', false], // the same request would fail the same way
+  [403, 'full', false],
+  [409, 'busy', true],
+])('%i shows the message as %s, retry possible: %s', async (code, kind, canRetry) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(status(code)))
   const chat = useChatStore()
   await chat.send('Q1')
-  expect(chat.messages.at(-1)).toMatchObject({ status: 'error', error: 'invalid' })
-  expect(chat.canRetry).toBe(false)
+  expect(chat.messages.at(-1)).toMatchObject({ status: 'error', error: kind })
+  expect(chat.canRetry).toBe(canRetry)
 })
 
 test('one request at a time', async () => {
@@ -89,57 +91,119 @@ test('blank or over-cap text is not sent', async () => {
   expect(chat.messages).toEqual([])
 })
 
-test('the 10-message cap stops the conversation after the 5th reply', async () => {
-  const fetch = vi.fn(async () => ok('R'))
-  vi.stubGlobal('fetch', fetch)
-  const chat = useChatStore()
-  for (const q of ['1', '2', '3', '4']) await chat.send(q)
-  expect(chat.limit).toBeNull()
-  await chat.send('5')
-  expect(chat.messages).toHaveLength(10)
-  expect(chat.limit).toBe('messages')
-  expect(chat.canSend).toBe(false)
-  await chat.send('6')
-  expect(fetch).toHaveBeenCalledTimes(5)
-})
+const stored = {
+  conversation_id: 'c-1',
+  messages: [
+    { role: 'user', content: 'Q1' },
+    { role: 'assistant', content: 'R1' },
+  ],
+}
 
-test('a failed message does not count toward the 10', async () => {
+test('load shows the stored conversation, and the next message continues it', async () => {
   const fetch = vi
     .fn()
-    .mockResolvedValueOnce(down())
-    .mockImplementation(async () => ok('R'))
+    .mockResolvedValueOnce(jsonResponse(200, stored))
+    .mockResolvedValueOnce(ok('R2'))
   vi.stubGlobal('fetch', fetch)
   const chat = useChatStore()
-  for (const q of ['0', '1', '2', '3', '4', '5']) await chat.send(q)
-  expect(fetch).toHaveBeenCalledTimes(6)
-  expect(sentBodies(fetch).at(-1)).toHaveLength(9)
-  expect(chat.messages).toHaveLength(11) // the failed one is still shown
-  expect(chat.limit).toBe('messages')
+  const loading = chat.load()
+  expect(chat.canSend).toBe(false) // a message sent now would replace the conversation
+  await loading
+  expect(chat.messages.map((m) => [m.role, m.content, m.status])).toEqual([
+    ['user', 'Q1', 'sent'],
+    ['assistant', 'R1', 'sent'],
+  ])
+  await chat.send('Q2')
+  expect(sentBodies(fetch)).toEqual([body('Q2', 'c-1')])
 })
 
-test('a reply over the assistant cap ends the conversation', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ok(Array(501).fill('w').join(' '))),
-  )
+test.each([401, 404, 500])('load: %i gives an empty page without error', async (code) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(status(code)))
+  const chat = useChatStore()
+  await chat.load()
+  expect(chat.messages).toEqual([])
+  expect(chat.expired).toBe(false)
+  expect(chat.canSend).toBe(true)
+})
+
+test('401 then 404: the conversation is gone, the text is kept, nothing is resent', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(ok('R1'))
+    .mockResolvedValueOnce(status(401))
+    .mockResolvedValueOnce(jsonResponse(200, { access_token: 'new-token' }))
+    .mockResolvedValueOnce(status(404))
+    .mockResolvedValueOnce(ok('R2'))
+  vi.stubGlobal('fetch', fetch)
   const chat = useChatStore()
   await chat.send('Q1')
-  expect(chat.messages.at(-1)!.content.split(' ')).toHaveLength(501) // shown in full
-  expect(chat.limit).toBe('reply')
-  expect(chat.canSend).toBe(false)
+  const second = chat.send('Q2')
+  chat.draft = 'typed meanwhile'
+  await second
+  expect(fetch).toHaveBeenCalledTimes(4)
+  expect(chat.messages).toEqual([])
+  expect(chat.expired).toBe(true)
+  expect(chat.draft).toBe('Q2\ntyped meanwhile')
+
+  await chat.send('Q2')
+  expect(sentBodies(fetch).at(-1)).toEqual(body('Q2', null)) // the old id is forgotten
+  expect(chat.expired).toBe(false)
 })
 
-test('reset empties the store and drops an answer still in flight', async () => {
+const noContent = () => new Response(null, { status: 204 })
+
+test('startOver after a 403 erases the conversation and keeps the text', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(ok('R10'))
+    .mockResolvedValueOnce(status(403))
+    .mockResolvedValueOnce(noContent())
+    .mockResolvedValueOnce(ok('R1'))
+  vi.stubGlobal('fetch', fetch)
+  const chat = useChatStore()
+  await chat.send('Q10')
+  await chat.send('Q11')
+  await chat.startOver()
+  expect(calls(fetch).at(-1)).toEqual(['DELETE', '/v1/conversation'])
+  expect(chat.messages).toEqual([])
+  expect(chat.draft).toBe('Q11')
+
+  await chat.send('Q1')
+  expect(sentBodies(fetch).at(-1)).toEqual(body('Q1', null))
+})
+
+test.each([
+  ['succeeds', () => Promise.resolve(noContent())],
+  ['is refused', () => Promise.resolve(status(500))],
+  ['gets no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+])('leave empties the page when the DELETE %s', async (_, answer) => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(ok('R1'))
+    .mockImplementationOnce(answer)
+    .mockResolvedValueOnce(ok('R2'))
+  vi.stubGlobal('fetch', fetch)
+  const chat = useChatStore()
+  await chat.send('Q1')
+  chat.draft = 'unsent'
+  await chat.leave()
+  expect(calls(fetch).at(-1)).toEqual(['DELETE', '/v1/conversation'])
+  expect(chat.messages).toEqual([])
+  expect(chat.draft).toBe('')
+  await chat.send('Q2')
+  expect(sentBodies(fetch).at(-1)).toEqual(body('Q2', null))
+})
+
+test('leave drops an answer still in flight', async () => {
   let resolve!: (response: Response) => void
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => new Promise<Response>((r) => (resolve = r))),
-  )
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(() => new Promise<Response>((r) => (resolve = r)))
+    .mockResolvedValueOnce(noContent())
+  vi.stubGlobal('fetch', fetch)
   const chat = useChatStore()
   const first = chat.send('Q1')
-  chat.reset()
-  expect(chat.messages).toEqual([])
-  expect(chat.pending).toBe(false)
+  await chat.leave()
   resolve(ok('late'))
   await first
   expect(chat.messages).toEqual([])

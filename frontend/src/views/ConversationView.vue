@@ -7,7 +7,7 @@ import { useChatStore } from '../stores/chat'
 import { strings } from '../strings'
 
 const chat = useChatStore()
-const { messages, pending, limit, canSend, canRetry } = storeToRefs(chat)
+const { messages, pending, draft, canSend, canRetry } = storeToRefs(chat)
 const dialog = useTemplateRef('dialog')
 const titleId = useId()
 
@@ -15,11 +15,11 @@ const titleId = useId()
 // browser gives focus back to the close button afterwards.
 function quit() {
   dialog.value?.close()
-  chat.reset()
+  chat.leave()
 }
 
-// This view exists only while there is a conversation, and nothing is saved:
-// the browser asks before a reload or a close would lose it.
+// This view exists only while there is a conversation: the browser asks before a
+// close would lose it. A reload asks too, although the server still has it.
 function onBeforeUnload(event: BeforeUnloadEvent) {
   event.preventDefault()
 }
@@ -54,12 +54,12 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload)
       class="min-h-0 flex-1"
       :messages="messages"
       :pending="pending"
-      :limit="limit"
       :can-retry="canRetry"
       @retry="chat.retry"
+      @start-over="chat.startOver"
     />
     <div class="mx-auto w-full max-w-3xl px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.5rem)]">
-      <ChatInput :disabled="!canSend" :locked="limit !== null" @send="chat.send" />
+      <ChatInput v-model="draft" :disabled="!canSend" @send="chat.send" />
     </div>
     <dialog
       ref="dialog"

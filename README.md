@@ -15,7 +15,7 @@ and retrieval over jazz documents with cited sources (RAG).
 
 ### Done
 
-- [x] Agent loop and stateless chat API (`POST /v1/chat`)
+- [x] Agent loop and chat API (`POST /v1/chat`), conversation kept on the server for a while
 - [x] Web chat interface
 - [x] CI: lint, type checks, unit and integration tests, Docker build
 
@@ -59,8 +59,10 @@ A `prod` profile also exists, with the same mechanism, and keeps message text ou
 
 ## Privacy
 
-The API is stateless: it stores no conversations and no personal data. Message text appears
-in logs only with the local profiles (test and dev); the prod profile keeps it out. Messages
+The API keeps one conversation per guest, in memory only: it is erased after an hour without
+activity (at the next request), when the guest deletes it or starts another, when newer
+conversations need the room, or when the server restarts. No account is needed. Message text
+appears in logs only with the local profiles (test and dev); the prod profile keeps it out. Messages
 are sent to a third-party LLM provider to generate answers.
 
 ## Contributing

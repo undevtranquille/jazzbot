@@ -15,7 +15,7 @@ from jazzbot.llm import LLMError, LLMGateway
 from jazzbot.llm_config import ActiveProfile
 
 HISTORY = [{"role": "user", "content": "Who wrote Blue in Green?"}]
-ENVELOPE = {"ts", "level", "event", "run_id", "step"}
+ENVELOPE = {"ts", "level", "event", "conversation_id", "run_id", "step"}
 
 
 async def echo(text: str) -> str:

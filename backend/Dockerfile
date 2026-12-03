@@ -58,4 +58,5 @@ EXPOSE 8000
 
 # Exec form: uvicorn is PID 1 and receives SIGTERM directly on `docker compose down`.
 # 0.0.0.0 is inside the container only; compose publishes the port on 127.0.0.1.
-CMD ["uvicorn", "jazzbot.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# One worker: the token key and the conversations live in that process's memory.
+CMD ["uvicorn", "jazzbot.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

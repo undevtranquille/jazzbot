@@ -5,7 +5,9 @@ import ConversationView from './views/ConversationView.vue'
 import LandingView from './views/LandingView.vue'
 
 // The view follows the store, no router: an empty conversation is the landing.
-const { messages } = storeToRefs(useChatStore())
+const chat = useChatStore()
+const { messages } = storeToRefs(chat)
+chat.load()
 </script>
 
 <template>

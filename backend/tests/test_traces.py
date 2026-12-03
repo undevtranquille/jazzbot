@@ -18,6 +18,7 @@ def test_one_json_line_with_envelope_then_flat_fields(stream: io.StringIO) -> No
         "ts",
         "level",
         "event",
+        "conversation_id",
         "run_id",
         "step",
         "model",
@@ -27,7 +28,8 @@ def test_one_json_line_with_envelope_then_flat_fields(stream: io.StringIO) -> No
     assert line["event"] == "llm.call"
     assert line["model"] == "m"
     assert line["tokens_in"] == 3
-    # Outside a run, run_id and step are null.
+    # Outside a run, the ids and the step are null.
+    assert line["conversation_id"] is None
     assert line["run_id"] is None
     assert line["step"] is None
 

@@ -1,4 +1,4 @@
-"""POST /v1/chat: reply, history, caps, LLM failures, step limit (LLM mocked)."""
+"""POST /v1/chat: reply, caps, LLM failures, step limit (LLM mocked)."""
 
 import io
 from collections.abc import Callable, Iterator
@@ -12,8 +12,6 @@ from jazzbot.agent import MAX_STEPS, SYSTEM_PROMPT, Agent
 from jazzbot.auth import create_token
 from jazzbot.chat import (
     CHARS_PER_WORD,
-    MAX_ASSISTANT_WORDS,
-    MAX_MESSAGES,
     MAX_USER_WORDS,
     STEP_LIMIT_REPLY,
 )
@@ -25,14 +23,6 @@ CHAT = "/v1/chat"
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 UseLLM = Callable[[Handler], TestClient]
-
-
-def user(content: str) -> dict[str, str]:
-    return {"role": "user", "content": content}
-
-
-def assistant(content: str) -> dict[str, str]:
-    return {"role": "assistant", "content": content}
 
 
 def words(n: int) -> str:
@@ -51,85 +41,61 @@ def use_llm(profile: ActiveProfile) -> Iterator[UseLLM]:
     del app.state.agent  # the app is module-global: leave nothing for other tests
 
 
-def test_chat_returns_reply(use_llm: UseLLM) -> None:
+def test_chat_returns_reply_and_conversation_id(use_llm: UseLLM) -> None:
     client = use_llm(ScriptedLLM(final("Start from the arpeggios.")))
 
-    response = client.post(CHAT, json={"messages": [user("All of Me?")]})
+    response = client.post(CHAT, json={"message": "All of Me?"})
 
     assert response.status_code == 200
-    assert response.json() == {"reply": "Start from the arpeggios."}
+    body = response.json()
+    # In this order: scripts/smoke.sh reads the id from the start of the body.
+    assert list(body) == ["conversation_id", "reply"]
+    assert body["reply"] == "Start from the arpeggios."
 
 
-def test_chat_sends_full_history_to_llm(use_llm: UseLLM) -> None:
-    llm = ScriptedLLM(final("Same idea over the bridge."))
-    history = [
-        user("All of Me?"),
-        assistant("Start from the arpeggios."),
-        user("And over the bridge?"),
-    ]
-
-    use_llm(llm).post(CHAT, json={"messages": history})
-
-    [request] = llm.requests
-    system, *rest = request["messages"]
-    assert system == {
-        "role": "system",
-        "content": SYSTEM_PROMPT.read_text(encoding="utf-8"),
-    }
-    assert rest == history
-
-
-def test_chat_accepts_history_at_the_caps(use_llm: UseLLM) -> None:
-    # Each value sits exactly on its cap: a cap one step lower fails this test, one
-    # step higher fails test_chat_rejects_invalid_history.
-    at_caps = [
-        user(words(MAX_USER_WORDS)),
-        assistant(words(MAX_ASSISTANT_WORDS)),
-        user("x" * (MAX_USER_WORDS * CHARS_PER_WORD)),  # char guard, user
-        assistant("x" * (MAX_ASSISTANT_WORDS * CHARS_PER_WORD)),  # char guard
-    ]
-    history = at_caps + [user("hi")] * (MAX_MESSAGES - len(at_caps))  # ends on user
+def test_chat_sends_the_system_prompt_first(use_llm: UseLLM) -> None:
     llm = ScriptedLLM(final("ok"))
 
-    response = use_llm(llm).post(CHAT, json={"messages": history})
+    use_llm(llm).post(CHAT, json={"message": "All of Me?"})
 
-    assert response.status_code == 200
-    assert len(llm.requests[0]["messages"]) == 1 + MAX_MESSAGES  # system + history
+    [request] = llm.requests
+    assert request["messages"] == [
+        {"role": "system", "content": SYSTEM_PROMPT.read_text(encoding="utf-8")},
+        {"role": "user", "content": "All of Me?"},
+    ]
 
 
 @pytest.mark.parametrize(
-    "messages",
+    "message",
     [
-        pytest.param([], id="empty"),
-        pytest.param([{"role": "system", "content": "x"}, user("hi")], id="system"),
-        pytest.param([{"role": "tool", "content": "x"}, user("hi")], id="tool"),
-        pytest.param([user("hi"), assistant("hello")], id="last-is-assistant"),
-        pytest.param([user("hi")] * (MAX_MESSAGES + 1), id="too-many-messages"),
-        pytest.param([user(words(MAX_USER_WORDS + 1))], id="user-words"),
-        # One "word" with no space: only the char guard catches it.
-        pytest.param(
-            [user("x" * (MAX_USER_WORDS * CHARS_PER_WORD + 1))], id="user-chars"
-        ),
-        pytest.param(
-            [user("hi"), assistant(words(MAX_ASSISTANT_WORDS + 1)), user("hi")],
-            id="assistant-words",
-        ),
-        pytest.param(
-            [
-                user("hi"),
-                assistant("x" * (MAX_ASSISTANT_WORDS * CHARS_PER_WORD + 1)),
-                user("hi"),
-            ],
-            id="assistant-chars",
-        ),
+        pytest.param(words(MAX_USER_WORDS), id="words"),
+        pytest.param("x" * (MAX_USER_WORDS * CHARS_PER_WORD), id="chars"),
     ],
 )
-def test_chat_rejects_invalid_history(
-    use_llm: UseLLM, messages: list[dict[str, str]]
-) -> None:
+def test_chat_accepts_a_message_at_the_caps(use_llm: UseLLM, message: str) -> None:
+    client = use_llm(ScriptedLLM(final("ok")))
+
+    assert client.post(CHAT, json={"message": message}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({}, id="no-message"),
+        pytest.param({"message": ""}, id="empty"),
+        pytest.param({"message": " \n "}, id="blank"),
+        pytest.param({"message": words(MAX_USER_WORDS + 1)}, id="words"),
+        # One "word" with no space: only the char guard catches it.
+        pytest.param(
+            {"message": "x" * (MAX_USER_WORDS * CHARS_PER_WORD + 1)}, id="chars"
+        ),
+        pytest.param({"message": "hi", "conversation_id": "1"}, id="id-not-a-uuid"),
+    ],
+)
+def test_chat_rejects_an_invalid_body(use_llm: UseLLM, body: dict[str, str]) -> None:
     llm = ScriptedLLM()  # nothing scripted: a rejected request must cost no call
 
-    response = use_llm(llm).post(CHAT, json={"messages": messages})
+    response = use_llm(llm).post(CHAT, json=body)
 
     assert response.status_code == 422
     assert llm.requests == []
@@ -146,7 +112,7 @@ def test_chat_llm_failure_returns_503(
     handler: Handler,
     error: type[LLMError],
 ) -> None:
-    response = use_llm(handler).post(CHAT, json={"messages": [user("hi")]})
+    response = use_llm(handler).post(CHAT, json={"message": "hi"})
 
     assert response.status_code == 503
     assert response.json() == {"detail": "LLM unavailable"}  # exact: no detail leaks
@@ -159,8 +125,8 @@ def test_chat_step_limit_returns_fixed_reply(use_llm: UseLLM) -> None:
     # No tools in prod: each call gets "unknown tool" back and calls again.
     llm = ScriptedLLM(*[tool_call("echo_tool")] * MAX_STEPS)
 
-    response = use_llm(llm).post(CHAT, json={"messages": [user("hi")]})
+    response = use_llm(llm).post(CHAT, json={"message": "hi"})
 
     assert response.status_code == 200
-    assert response.json() == {"reply": STEP_LIMIT_REPLY}
+    assert response.json()["reply"] == STEP_LIMIT_REPLY
     assert len(llm.requests) == MAX_STEPS

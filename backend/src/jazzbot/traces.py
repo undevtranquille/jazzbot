@@ -7,10 +7,12 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any, TextIO
 
-# Contextvars, not arguments: each asyncio task sees its own run and step.
+# Contextvars, not arguments: each asyncio task sees its own conversation, run and step.
+conversation_id: ContextVar[str | None] = ContextVar("conversation_id", default=None)
 run_id: ContextVar[str | None] = ContextVar("run_id", default=None)
 step: ContextVar[int | None] = ContextVar("step", default=None)
 
+# conversation_id is left out: an event may name another conversation (an eviction).
 _ENVELOPE = ("ts", "level", "event", "run_id", "step")
 
 _logger = logging.getLogger("jazzbot.trace")
@@ -23,6 +25,7 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "event": record.getMessage(),
             # Read in emit(), in the caller's context, and carried by the record.
+            "conversation_id": getattr(record, "conversation_id", None),
             "run_id": getattr(record, "run_id", None),
             "step": getattr(record, "step", None),
         }
@@ -51,5 +54,10 @@ def emit(event: str, level: int = logging.INFO, /, **fields: Any) -> None:
     _logger.log(
         level,
         event,
-        extra={"run_id": run_id.get(), "step": step.get(), "fields": fields},
+        extra={
+            "conversation_id": conversation_id.get(),
+            "run_id": run_id.get(),
+            "step": step.get(),
+            "fields": fields,
+        },
     )
