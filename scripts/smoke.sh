@@ -7,19 +7,25 @@ BASE=http://127.0.0.1:8080
 
 curl --fail --silent --show-error --max-time 5 --write-out '\n' "$BASE/ready"
 
+# Chat needs a guest token: take it out of {"access_token":"...",...}.
+token=$(curl --fail --silent --show-error --max-time 5 --request POST "$BASE/v1/auth/token")
+token=${token#'{"access_token":"'}
+token=${token%%'"'*}
+
 # POST $1 to /v1/chat; on success, $reply holds the reply as a JSON string literal.
 # FastAPI answers compact JSON, {"reply":"..."}: stripping the wrapper leaves the
 # string literal, already escaped, so turn 2 can embed it without parsing it.
 post_chat() {
     # 100 s: one LLM call per turn (no tools), 30 s timeout × 3 attempts.
-    out=$(curl --silent --show-error --max-time 100 --write-out ' %{http_code}' \
-        --header 'Content-Type: application/json' --data "$1" "$BASE/v1/chat")
+    # The token goes through stdin (printf is a shell builtin): never in the process list.
+    out=$(printf 'Authorization: Bearer %s\n' "$token" | curl --silent --show-error --max-time 100 --write-out ' %{http_code}' \
+        --header @- --header 'Content-Type: application/json' --data "$1" "$BASE/v1/chat")
     code=${out##* }
     body=${out% *}
     reply=${body#'{"reply":'}
     reply=${reply%'}'}
     if [ "$code" != 200 ] || [ "$reply" = "$body" ] || [ "$reply" = '""' ]; then
-        echo "POST /v1/chat failed: HTTP $code (503: LLM key or provider; 422: a cap): $body" >&2
+        echo "POST /v1/chat failed: HTTP $code (401: token; 503: LLM key or provider; 422: a cap): $body" >&2
         exit 1
     fi
 }

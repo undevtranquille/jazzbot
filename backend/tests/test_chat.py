@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from llm_doubles import ScriptedLLM, final, lines, server_error, timeout, tool_call
 
 from jazzbot.agent import MAX_STEPS, SYSTEM_PROMPT, Agent
+from jazzbot.auth import create_token
 from jazzbot.chat import (
     CHARS_PER_WORD,
     MAX_ASSISTANT_WORDS,
@@ -44,7 +45,7 @@ def use_llm(profile: ActiveProfile) -> Iterator[UseLLM]:
         # What the lifespan builds (prod's tools: none), over a scripted LLM.
         # No `with`: the lifespan does not run, so no DB and no key are needed.
         app.state.agent = Agent(LLMGateway(profile, mock_handler=handler), [])
-        return TestClient(app)
+        return TestClient(app, headers={"Authorization": f"Bearer {create_token()}"})
 
     yield use
     del app.state.agent  # the app is module-global: leave nothing for other tests

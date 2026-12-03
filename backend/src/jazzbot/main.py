@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from jazzbot import chat, traces
+from jazzbot import auth, chat, traces
 from jazzbot.agent import Agent
 from jazzbot.config import Settings
 from jazzbot.db import check_database, create_engine_from_settings
@@ -49,6 +49,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="JazzBot", lifespan=lifespan)
 # Versioned here, so probes and docs stay unversioned.
+app.include_router(auth.router, prefix="/v1")
 app.include_router(chat.router, prefix="/v1")
 
 

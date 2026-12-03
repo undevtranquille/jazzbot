@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from jazzbot.agent import Agent, AgentStepLimit
+from jazzbot.auth import require_token
 from jazzbot.llm import LLMError
 
 # Caps bounding the demo's cost, checked by validation (422) before any LLM call.
@@ -65,7 +66,8 @@ def get_agent(request: Request) -> Agent:
     return agent
 
 
-@router.post("/chat")
+# In the decorator: chat needs a valid token, not yet its `sub`.
+@router.post("/chat", dependencies=[Depends(require_token)])
 async def chat(
     body: ChatRequest, agent: Annotated[Agent, Depends(get_agent)]
 ) -> ChatResponse:

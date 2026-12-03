@@ -1,9 +1,12 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { jsonResponse, sentBodies } from '../testing'
+import { jsonResponse, sentBodies, storeToken } from '../testing'
 import { useChatStore } from './chat'
 
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  storeToken()
+})
 afterEach(() => vi.unstubAllGlobals())
 
 const ok = (reply: string) => jsonResponse(200, { reply })
