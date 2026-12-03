@@ -1,17 +1,10 @@
-// The API's caps, mirrored so the client never sends a request that must fail with
-// a 422. Source of truth: backend/src/jazzbot/chat.py.
+// The API's caps on a question, mirrored so the client never sends a request that
+// must fail with a 422. Source of truth: backend/src/jazzbot/chat.py.
 
-export type Role = 'user' | 'assistant'
-
-export const MAX_MESSAGES = 10
-export const MAX_WORDS: Record<Role, number> = { user: 100, assistant: 500 }
+export const MAX_WORDS = 100
 // Characters per message = 10 × the word cap, as in chat.py: what a message
 // costs in tokens, and the cap a single long word without spaces hits.
-const CHARS_PER_WORD = 10
-export const MAX_CHARS: Record<Role, number> = {
-  user: MAX_WORDS.user * CHARS_PER_WORD,
-  assistant: MAX_WORDS.assistant * CHARS_PER_WORD,
-}
+export const MAX_CHARS = 10 * MAX_WORDS
 
 // Exactly the characters for which Python's str.isspace() is true, so that
 // countWords matches chat.py's str.split(). JS \s differs: it lacks \x1c-\x1f and
@@ -29,6 +22,6 @@ export function countChars(text: string): number {
   return [...text].length
 }
 
-export function overCap(content: string, role: Role): boolean {
-  return countChars(content) > MAX_CHARS[role] || countWords(content) > MAX_WORDS[role]
+export function overCap(content: string): boolean {
+  return countChars(content) > MAX_CHARS || countWords(content) > MAX_WORDS
 }

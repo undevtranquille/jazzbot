@@ -4,15 +4,13 @@ import { countChars, countWords, MAX_CHARS, overCap } from '../limits'
 import { strings } from '../strings'
 
 const props = defineProps<{
-  // No send (pending reply, or limit): typing stays possible and the draft is kept.
+  // No send (pending reply): typing stays possible and the draft is kept.
   disabled?: boolean
-  // The conversation is over (limit): the text area itself is disabled.
-  locked?: boolean
 }>()
 
 const emit = defineEmits<{ send: [text: string] }>()
 
-const draft = ref('')
+const draft = defineModel<string>({ default: '' })
 const box = ref<HTMLTextAreaElement>()
 const id = useId()
 const statusId = useId()
@@ -20,13 +18,11 @@ const counterId = useId()
 
 // Never truncated (maxlength would cut a paste silently). Same check as the store,
 // so the button and send() agree.
-const tooLong = computed(() => overCap(draft.value, 'user'))
+const tooLong = computed(() => overCap(draft.value))
 // Both caps over: the character one is shown, the one that costs tokens.
 const error = computed(() => {
   if (!tooLong.value) return ''
-  return countChars(draft.value) > MAX_CHARS.user
-    ? strings.input.tooManyChars
-    : strings.input.tooLong
+  return countChars(draft.value) > MAX_CHARS ? strings.input.tooManyChars : strings.input.tooLong
 })
 const wordCount = computed(() => strings.input.wordCount(countWords(draft.value)))
 const canSubmit = computed(() => !props.disabled && !tooLong.value && draft.value.trim() !== '')
@@ -71,10 +67,9 @@ onMounted(() => box.value?.focus())
         v-model="draft"
         rows="1"
         :placeholder="strings.input.placeholder"
-        :disabled="locked"
         :aria-describedby="`${statusId} ${counterId}`"
         :aria-invalid="tooLong"
-        class="max-h-40 min-h-11 flex-1 resize-none overflow-y-auto bg-transparent px-3 py-2.5 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none disabled:cursor-not-allowed"
+        class="max-h-40 min-h-11 flex-1 resize-none overflow-y-auto bg-transparent px-3 py-2.5 text-base text-gray-900 placeholder:text-gray-500 focus:outline-none"
         @keydown.enter.exact="onEnter"
       />
       <button

@@ -51,11 +51,6 @@ test('disabled: Enter emits nothing and the text stays', async () => {
   expect(w.get('button[type="submit"]').attributes('disabled')).toBeDefined()
 })
 
-test('locked: the text area itself is disabled', () => {
-  const w = mount(ChatInput, { props: { disabled: true, locked: true } })
-  expect(w.get('textarea').attributes('disabled')).toBeDefined()
-})
-
 test('user cap: 100 words pass, 101 do not, and the text stays', async () => {
   const w = mount(ChatInput)
   const box = w.get('textarea')

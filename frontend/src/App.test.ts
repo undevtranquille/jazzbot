@@ -5,11 +5,11 @@ import pkg from '../package.json'
 import App from './App.vue'
 import { useChatStore } from './stores/chat'
 import { strings } from './strings'
-import { jsonResponse, storeToken } from './testing'
+import { calls, chatReply, jsonResponse, status, storeToken } from './testing'
 
 let wrapper: VueWrapper | undefined
 
-beforeEach(storeToken)
+beforeEach(() => sessionStorage.clear())
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
@@ -20,6 +20,8 @@ afterEach(() => {
 // Attached: <dialog>.showModal() and focus need a document.
 function mountApp() {
   wrapper = mount(App, { global: { plugins: [createPinia()] }, attachTo: document.body })
+  // After mounting: the page starts without a token, so it has nothing to load.
+  storeToken()
   return wrapper
 }
 
@@ -67,7 +69,7 @@ test('a send opens the conversation: question, waiting indicator, then the reply
   expect(w.get('[aria-live="polite"][aria-label]').attributes('aria-label')).toBe(
     strings.chat.messages,
   )
-  resolve(jsonResponse(200, { reply: 'A pianist.' }))
+  resolve(chatReply('A pianist.'))
   await flushPromises()
   expect(w.text()).toContain('A pianist.')
   expect(w.text()).not.toContain(strings.chat.waiting)
@@ -77,7 +79,7 @@ test('an error shows in the chat, without detail, and Retry resends', async () =
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(jsonResponse(503, { detail: 'LLM unavailable' }))
-    .mockResolvedValueOnce(jsonResponse(200, { reply: 'A pianist.' }))
+    .mockResolvedValueOnce(chatReply('A pianist.'))
   vi.stubGlobal('fetch', fetch)
   const w = mountApp()
   await ask(w, 'Who was Monk?')
@@ -92,22 +94,59 @@ test('an error shows in the chat, without detail, and Retry resends', async () =
   expect(w.text()).not.toContain(strings.errors.unavailable)
 })
 
-test('at the limit: the message shows and the input is disabled', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => jsonResponse(200, { reply: 'R' })),
-  )
+test('409 shows that a reply is in progress', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(status(409)))
   const w = mountApp()
-  for (const q of ['1', '2', '3', '4', '5']) await ask(w, q)
-  expect(w.text()).toContain(strings.chat.limit)
-  expect(w.get('textarea').attributes('disabled')).toBeDefined()
+  await ask(w, 'Who was Monk?')
+  expect(w.text()).toContain(strings.errors.busy)
 })
 
-test('quit: Cancel keeps the conversation, Yes goes back to an empty landing', async () => {
+test('403 shows the limit, and New conversation goes back with the text kept', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(status(403))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetch)
+  const w = mountApp()
+  await ask(w, 'Who was Monk?')
+  expect(w.text()).toContain(strings.errors.full)
+  await w
+    .findAll('button')
+    .find((b) => b.text() === strings.chat.startOver)!
+    .trigger('click')
+  await flushPromises()
+  expect(w.get('h1').text()).toBe(strings.landing.title)
+  expect(w.get('textarea').element.value).toBe('Who was Monk?')
+})
+
+test('404 goes back with "Conversation expired" and the text kept', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(status(404)))
+  const w = mountApp()
+  await ask(w, 'Who was Monk?')
+  expect(w.get('h1').text()).toBe(strings.landing.title)
+  expect(w.text()).toContain(strings.landing.expired)
+  expect(w.get('textarea').element.value).toBe('Who was Monk?')
+})
+
+test('a reload shows the stored conversation', async () => {
+  storeToken()
+  const messages = [{ role: 'user', content: 'Who was Monk?' }]
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => jsonResponse(200, { reply: 'A pianist.' })),
+    vi.fn().mockResolvedValue(jsonResponse(200, { conversation_id: 'c-1', messages })),
   )
+  const w = mountApp()
+  await flushPromises()
+  expect(w.find('h1').exists()).toBe(false)
+  expect(w.text()).toContain('Who was Monk?')
+})
+
+test('quit: Cancel deletes nothing, Yes deletes and goes back to the landing', async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(chatReply('A pianist.'))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetch)
   const w = mountApp()
   await ask(w, 'Who was Monk?')
 
@@ -118,17 +157,19 @@ test('quit: Cancel keeps the conversation, Yes goes back to an empty landing', a
   await dialogButton(w, strings.quit.cancel).trigger('click')
   expect(dialog.open).toBe(false)
   expect(useChatStore().messages).toHaveLength(2)
+  expect(fetch).toHaveBeenCalledTimes(1) // the question only
 
   await closeButton(w).trigger('click')
   await dialogButton(w, strings.quit.yes).trigger('click')
-  expect(useChatStore().messages).toEqual([])
+  await flushPromises()
+  expect(calls(fetch).at(-1)).toEqual(['DELETE', '/v1/conversation'])
   expect(w.get('h1').text()).toBe(strings.landing.title)
 })
 
 test('leaving the page asks for confirmation only during a conversation', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => jsonResponse(200, { reply: 'A pianist.' })),
+    vi.fn(async () => chatReply('A pianist.')),
   )
   const leave = () => {
     const event = new Event('beforeunload', { cancelable: true })

@@ -17,7 +17,10 @@ const commit = import.meta.env.VITE_GIT_SHA || 'unknown'
       <h1 class="text-4xl font-bold text-gray-900">{{ strings.landing.title }}</h1>
       <p class="mt-3 text-lg text-gray-700">{{ strings.landing.tagline }}</p>
     </div>
-    <ChatInput @send="chat.send" />
+    <p v-if="chat.expired" role="status" class="text-center text-red-700">
+      {{ strings.landing.expired }}
+    </p>
+    <ChatInput v-model="chat.draft" :disabled="!chat.canSend" @send="chat.send" />
     <p class="text-center text-sm text-gray-600">{{ strings.landing.dataNote }}</p>
     <footer class="text-center text-xs text-gray-600">v{{ version }} · {{ commit }}</footer>
   </main>
