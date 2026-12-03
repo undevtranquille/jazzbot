@@ -11,7 +11,7 @@ import httpx2
 import openai
 
 from jazzbot import traces
-from jazzbot.llm_config import ActiveProfile
+from jazzbot.llm.profiles import ActiveProfile
 
 Message = Mapping[str, Any]
 

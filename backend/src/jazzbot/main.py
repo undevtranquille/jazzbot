@@ -11,13 +11,14 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from jazzbot import auth, chat, traces
-from jazzbot.agent import Agent
+from jazzbot import traces
+from jazzbot.agent.agent import Agent
+from jazzbot.agent.conversations import Conversations
+from jazzbot.api import auth, chat
 from jazzbot.config import Settings
-from jazzbot.conversations import Conversations
 from jazzbot.db import check_database, create_engine_from_settings
-from jazzbot.llm import LLMGateway
-from jazzbot.llm_config import LLMSettings, load_profile
+from jazzbot.llm.gateway import LLMGateway
+from jazzbot.llm.profiles import LLMSettings, load_profile
 
 logger = logging.getLogger(__name__)
 

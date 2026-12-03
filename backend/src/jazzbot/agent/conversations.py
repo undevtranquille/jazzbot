@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 
 from jazzbot import traces
-from jazzbot.llm import Message
+from jazzbot.llm.gateway import Message
 
 IDLE_SECONDS = 3600
 MAX_USER_MESSAGES = 10

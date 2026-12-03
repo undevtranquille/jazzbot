@@ -8,15 +8,15 @@ import pytest
 from fastapi.testclient import TestClient
 from llm_doubles import ScriptedLLM, final, lines, server_error, timeout, tool_call
 
-from jazzbot.agent import MAX_STEPS, SYSTEM_PROMPT, Agent
-from jazzbot.auth import create_token
-from jazzbot.chat import (
+from jazzbot.agent.agent import MAX_STEPS, SYSTEM_PROMPT, Agent
+from jazzbot.api.auth import create_token
+from jazzbot.api.chat import (
     CHARS_PER_WORD,
     MAX_USER_WORDS,
     STEP_LIMIT_REPLY,
 )
-from jazzbot.llm import LLMError, LLMGateway, LLMTimeout
-from jazzbot.llm_config import ActiveProfile
+from jazzbot.llm.gateway import LLMError, LLMGateway, LLMTimeout
+from jazzbot.llm.profiles import ActiveProfile
 from jazzbot.main import app
 
 CHAT = "/v1/chat"

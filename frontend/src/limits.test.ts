@@ -3,7 +3,7 @@ import { countWords, overCap } from './limits'
 
 const words = (n: number) => Array(n).fill('w').join(' ')
 
-// Same results as Python's str.split() in backend/src/jazzbot/chat.py.
+// Same results as Python's str.split() in backend/src/jazzbot/api/chat.py.
 test.each([
   ['', 0],
   ['   ', 0],

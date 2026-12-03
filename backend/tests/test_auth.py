@@ -11,10 +11,10 @@ import pytest
 from fastapi.testclient import TestClient
 from llm_doubles import ScriptedLLM, final, lines
 
-from jazzbot.agent import Agent
-from jazzbot.auth import _KEY
-from jazzbot.llm import LLMGateway
-from jazzbot.llm_config import ActiveProfile
+from jazzbot.agent.agent import Agent
+from jazzbot.api.auth import _KEY
+from jazzbot.llm.gateway import LLMGateway
+from jazzbot.llm.profiles import ActiveProfile
 from jazzbot.main import app
 
 TOKEN = "/v1/auth/token"

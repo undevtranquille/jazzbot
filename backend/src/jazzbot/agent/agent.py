@@ -9,7 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from jazzbot import traces
-from jazzbot.llm import LLMGateway, Message, ToolCall
+from jazzbot.llm.gateway import LLMGateway, Message, ToolCall
 
 MAX_STEPS = 5
 # Relative to the working directory: /app in the image, backend/ in tests.
