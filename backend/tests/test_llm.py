@@ -9,8 +9,8 @@ import pytest
 from llm_doubles import ScriptedLLM, lines, server_error, timeout, tool_call
 
 from jazzbot import traces
-from jazzbot.llm import LLMError, LLMGateway, LLMTimeout
-from jazzbot.llm_config import ActiveProfile, LLMSettings, load_profile
+from jazzbot.llm.gateway import LLMError, LLMGateway, LLMTimeout
+from jazzbot.llm.profiles import ActiveProfile, LLMSettings, load_profile
 
 QUESTION = [{"role": "user", "content": "Who played on Kind of Blue?"}]
 # Must not match the key scan of `make lint` (no provider prefix).

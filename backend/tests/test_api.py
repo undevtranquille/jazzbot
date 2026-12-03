@@ -78,7 +78,7 @@ def test_startup_fails_without_system_md(
     monkeypatch.setenv("DB_PASSWORD", "unit-test-not-a-secret")  # Settings() passes
     # Only the prompt moves; matching its path rules out llm.toml's FileNotFoundError.
     missing = tmp_path / "system.md"
-    monkeypatch.setattr("jazzbot.agent.SYSTEM_PROMPT", missing)
+    monkeypatch.setattr("jazzbot.agent.agent.SYSTEM_PROMPT", missing)
 
     with (
         pytest.raises(FileNotFoundError, match=re.escape(str(missing))),

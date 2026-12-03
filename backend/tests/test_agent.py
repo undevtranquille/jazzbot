@@ -10,9 +10,9 @@ import httpx2
 import pytest
 from llm_doubles import ScriptedLLM, final, lines, tool_call
 
-from jazzbot.agent import MAX_STEPS, Agent, AgentStepLimit, Tool
-from jazzbot.llm import LLMError, LLMGateway
-from jazzbot.llm_config import ActiveProfile
+from jazzbot.agent.agent import MAX_STEPS, Agent, AgentStepLimit, Tool
+from jazzbot.llm.gateway import LLMError, LLMGateway
+from jazzbot.llm.profiles import ActiveProfile
 
 HISTORY = [{"role": "user", "content": "Who wrote Blue in Green?"}]
 ENVELOPE = {"ts", "level", "event", "conversation_id", "run_id", "step"}

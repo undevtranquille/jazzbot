@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from jazzbot.llm_config import LLMConfigError, LLMSettings, load_profile
+from jazzbot.llm.profiles import LLMConfigError, LLMSettings, load_profile
 
 # The real file, not a copy: the guards must hold on what ships.
 CONFIG = Path(__file__).parents[1] / "config" / "llm.toml"

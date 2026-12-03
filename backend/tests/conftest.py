@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from jazzbot import traces
-from jazzbot.conversations import Conversations
-from jazzbot.llm_config import ActiveProfile, LLMSettings, load_profile
+from jazzbot.agent.conversations import Conversations
+from jazzbot.llm.profiles import ActiveProfile, LLMSettings, load_profile
 from jazzbot.main import app
 
 CONFIG = Path(__file__).parents[1] / "config" / "llm.toml"

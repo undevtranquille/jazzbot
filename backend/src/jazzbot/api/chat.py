@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AfterValidator, BaseModel
 
 from jazzbot import traces
-from jazzbot.agent import Agent, AgentStepLimit
-from jazzbot.auth import require_token
-from jazzbot.conversations import Conversations
-from jazzbot.llm import LLMError
+from jazzbot.agent.agent import Agent, AgentStepLimit
+from jazzbot.agent.conversations import Conversations
+from jazzbot.api.auth import require_token
+from jazzbot.llm.gateway import LLMError
 
 # Caps bounding the demo's cost, checked by validation (422) before any LLM call.
 MAX_USER_WORDS = 100
