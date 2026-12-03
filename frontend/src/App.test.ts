@@ -1,14 +1,15 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import pkg from '../package.json'
 import App from './App.vue'
 import { useChatStore } from './stores/chat'
 import { strings } from './strings'
-import { jsonResponse } from './testing'
+import { jsonResponse, storeToken } from './testing'
 
 let wrapper: VueWrapper | undefined
 
+beforeEach(storeToken)
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined

@@ -49,7 +49,7 @@ def test_health_returns_ok() -> None:
 def test_route_layout() -> None:
     paths = TestClient(app).get("/openapi.json").json()["paths"]
 
-    assert set(paths) == {"/v1/chat", "/health", "/ready"}
+    assert set(paths) == {"/v1/auth/token", "/v1/chat", "/health", "/ready"}
 
 
 def test_startup_fails_without_llm_profile(monkeypatch: pytest.MonkeyPatch) -> None:
