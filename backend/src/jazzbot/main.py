@@ -8,12 +8,13 @@ from functools import partial
 from importlib.metadata import version
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from jazzbot import auth, chat, traces
 from jazzbot.agent import Agent
 from jazzbot.config import Settings
+from jazzbot.conversations import Conversations
 from jazzbot.db import check_database, create_engine_from_settings
 from jazzbot.llm import LLMGateway
 from jazzbot.llm_config import LLMSettings, load_profile
@@ -38,6 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # No try: a missing profile, key or prompt stops startup. Built before the
     # engine, so a failure leaves nothing to dispose.
     app.state.agent = Agent(LLMGateway(load_profile(LLMSettings())), [])
+    app.state.conversations = Conversations()
     engine = create_engine_from_settings(settings)
     app.state.settings = settings
     app.state.engine = engine
@@ -51,6 +53,17 @@ app = FastAPI(title="JazzBot", lifespan=lifespan)
 # Versioned here, so probes and docs stay unversioned.
 app.include_router(auth.router, prefix="/v1")
 app.include_router(chat.router, prefix="/v1")
+
+
+@app.middleware("http")
+async def no_store(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    # A middleware, not a dependency: error responses must not be cached either.
+    response = await call_next(request)
+    if request.url.path.startswith("/v1/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def get_settings(request: Request) -> Settings:

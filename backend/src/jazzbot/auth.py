@@ -1,4 +1,4 @@
-"""POST /v1/auth/token: a short-lived guest token, and the check chat requires."""
+"""POST /v1/auth/token: a short-lived guest token, and its check."""
 
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -9,6 +9,8 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+
+from jazzbot import traces
 
 TOKEN_SECONDS = 3600
 ALGORITHM = "HS256"
@@ -29,11 +31,13 @@ class TokenResponse(BaseModel):
 
 def create_token() -> str:
     now = datetime.now(UTC)
+    sub = str(uuid4())
     claims = {
-        "sub": str(uuid4()),
+        "sub": sub,
         "iat": now,
         "exp": now + timedelta(seconds=TOKEN_SECONDS),
     }
+    traces.emit("token.created", sub=sub)
     return jwt.encode(claims, _KEY, algorithm=ALGORITHM)
 
 
@@ -47,6 +51,7 @@ def require_token(
         headers={"WWW-Authenticate": "Bearer"},
     )
     if credentials is None:
+        traces.emit("token.refused", reason="missing")
         raise unauthorized
     try:
         claims = jwt.decode(
@@ -56,7 +61,9 @@ def require_token(
             algorithms=[ALGORITHM],
             options={"require": ["sub", "iat", "exp"]},
         )
-    except jwt.InvalidTokenError:
+    except jwt.InvalidTokenError as exc:
+        # The type only, never the token or a claim: none of them is verified.
+        traces.emit("token.refused", reason=type(exc).__name__)
         raise unauthorized from None
     sub: str = claims["sub"]
     return sub

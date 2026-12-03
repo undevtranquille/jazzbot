@@ -12,9 +12,9 @@ token=$(curl --fail --silent --show-error --max-time 5 --request POST "$BASE/v1/
 token=${token#'{"access_token":"'}
 token=${token%%'"'*}
 
-# POST $1 to /v1/chat; on success, $reply holds the reply as a JSON string literal.
-# FastAPI answers compact JSON, {"reply":"..."}: stripping the wrapper leaves the
-# string literal, already escaped, so turn 2 can embed it without parsing it.
+# POST $1 to /v1/chat; on success, $id and $reply hold the conversation's id and the
+# reply as a JSON string literal. FastAPI answers compact JSON, the id first:
+# {"conversation_id":"...","reply":"..."}, so stripping the wrapper is enough.
 post_chat() {
     # 100 s: one LLM call per turn (no tools), 30 s timeout × 3 attempts.
     # The token goes through stdin (printf is a shell builtin): never in the process list.
@@ -22,17 +22,19 @@ post_chat() {
         --header @- --header 'Content-Type: application/json' --data "$1" "$BASE/v1/chat")
     code=${out##* }
     body=${out% *}
-    reply=${body#'{"reply":'}
+    id=${body#'{"conversation_id":"'}
+    id=${id%%'"'*}
+    reply=${body#*'"reply":'}
     reply=${reply%'}'}
     if [ "$code" != 200 ] || [ "$reply" = "$body" ] || [ "$reply" = '""' ]; then
-        echo "POST /v1/chat failed: HTTP $code (401: token; 503: LLM key or provider; 422: a cap): $body" >&2
+        echo "POST /v1/chat failed: HTTP $code (401: token; 503: LLM key or provider; 404: conversation; 422: a cap): $body" >&2
         exit 1
     fi
 }
 
-turn1='{"role":"user","content":"How do I improvise over All of Me?"}'
-post_chat "{\"messages\":[$turn1]}"
+post_chat '{"message":"How do I improvise over All of Me?"}'
 echo "turn 1: $reply"
 
-post_chat "{\"messages\":[$turn1,{\"role\":\"assistant\",\"content\":$reply},{\"role\":\"user\",\"content\":\"And over the bridge?\"}]}"
+# Only the new message: the server holds turn 1, and an unknown id would be a 404.
+post_chat "{\"message\":\"And over the bridge?\",\"conversation_id\":\"$id\"}"
 echo "turn 2: $reply"
