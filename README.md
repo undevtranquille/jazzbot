@@ -37,6 +37,7 @@ make run-web   # in a second terminal: web chat on http://localhost:5173
 ```
 
 The mock answers `mock: <your question>`: no key, no network. Run `make` to list every target.
+To chat with the real LLM: `make up` on the host, then `API_PROXY_TARGET=http://host.docker.internal:8080 make run-web` in the dev container.
 
 ## Configuration
 
