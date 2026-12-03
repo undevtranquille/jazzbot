@@ -15,7 +15,7 @@ export default defineConfig({
     strictPort: true,
     // The API runs in the same container (`make run`). Same origin for the browser,
     // so the API needs no CORS.
-    proxy: { '/v1': 'http://127.0.0.1:8000' },
+    proxy: { '/v1': process.env.API_PROXY_TARGET || 'http://127.0.0.1:8000' },
   },
   test: {
     // happy-dom over jsdom: fewer dependencies.
