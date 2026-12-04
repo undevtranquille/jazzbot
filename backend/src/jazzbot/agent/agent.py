@@ -1,28 +1,33 @@
 """ReAct loop over native tool calling; stateless: the caller passes all history."""
 
-import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from jazzbot import traces
+from jazzbot.agent.tools import (
+    Outcome,
+    Tool,
+    ToolResult,
+    ToolRun,
+    call_tool,
+    input_schema,
+)
 from jazzbot.llm.gateway import LLMGateway, Message, ToolCall
 
 MAX_STEPS = 5
 # Relative to the working directory: /app in the image, backend/ in tests.
 SYSTEM_PROMPT = Path("prompts/system.md")
-
-
-@dataclass(frozen=True)
-class Tool:
-    name: str
-    description: str
-    parameters: Mapping[str, Any]  # JSON Schema of the arguments
-    # Async: tools may do I/O without blocking the event loop.
-    fn: Callable[..., Awaitable[str]]
+# WARNING: the model sent bad arguments and may correct them; ERROR: the tool failed.
+_TOOL_LEVELS: dict[Outcome, int] = {
+    "ok": logging.INFO,
+    "unknown": logging.INFO,
+    "invalid_args": logging.WARNING,
+    "error": logging.ERROR,
+}
 
 
 class AgentStepLimit(Exception):
@@ -49,7 +54,7 @@ class Agent:
                 "function": {
                     "name": tool.name,
                     "description": tool.description,
-                    "parameters": tool.parameters,
+                    "parameters": input_schema(tool.input_model),
                 },
             }
             for tool in tools
@@ -136,9 +141,35 @@ class Agent:
             traces.step.reset(step_token)
 
     async def _call_tool(self, call: ToolCall) -> str:
+        """Run one call; every failure comes back as text for the model, never raised."""
+        start = time.perf_counter()
         tool = self._tools.get(call.name)
         if tool is None:
-            # Returned, not raised: the model can correct itself next turn.
+            # The model can correct itself next turn.
             available = ", ".join(self._tools) or "none"
-            return f"Error: unknown tool '{call.name}'. Available tools: {available}."
-        return await tool.fn(**json.loads(call.arguments))
+            content = (
+                f"Error: unknown tool '{call.name}'. Available tools: {available}."
+            )
+            run = ToolRun(
+                ToolResult(content, is_error=True), "unknown", error_message=content
+            )
+        else:
+            run = await call_tool(tool, call.arguments)
+        self._trace_tool(call, run, start)
+        return run.result.content
+
+    def _trace_tool(self, call: ToolCall, run: ToolRun, start: float) -> None:
+        fields: dict[str, Any] = {
+            "tool": call.name,
+            "outcome": run.outcome,
+            "duration_ms": round((time.perf_counter() - start) * 1000),
+            "result_chars": len(run.result.content),
+            "error_type": type(run.error).__name__ if run.error else None,
+            "error_message": run.error_message,
+        }
+        # GDPR, as llm.call: arguments and exception texts may carry user content.
+        if self._gateway.log_content:
+            fields["arguments"] = call.arguments
+            if run.error is not None:
+                fields["error_detail"] = str(run.error)
+        traces.emit("agent.tool", _TOOL_LEVELS[run.outcome], **fields)
