@@ -88,6 +88,11 @@ class LLMGateway:
             http_client=http_client,
         )
 
+    @property
+    def log_content(self) -> bool:
+        """Whether traces may carry text from or to the model (off in prod)."""
+        return self._profile.log_content
+
     async def complete(
         self, messages: Sequence[Message], tools: Sequence[Message] | None = None
     ) -> Completion:
@@ -115,6 +120,11 @@ class LLMGateway:
                 raise LLMError(f"LLM call failed: {type(exc).__name__}") from exc
             raise
 
+        if not response.choices:
+            # Not an APIError: the SDK accepts the body, which has nothing to read.
+            error = LLMError("LLM answer has no choices")
+            self._trace(messages, start, error=error)
+            raise error
         choice = response.choices[0]
         completion = Completion(
             content=choice.message.content,

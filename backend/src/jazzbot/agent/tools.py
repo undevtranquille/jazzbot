@@ -1,0 +1,107 @@
+"""Tool contract, shaped like MCP's: a validated input, a JSON output, a text result."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, ValidationError
+
+# Seconds per call. asyncio can only cut an await: a blocking call inside a tool
+# holds the event loop past this limit, so tools must be truly async.
+TOOL_TIMEOUT = 10.0
+
+Outcome = Literal["ok", "invalid_args", "error", "unknown"]
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    input_model: type[BaseModel]
+    output_model: type[BaseModel]
+    # Gets the validated input, returns the output: knows nothing of the LLM.
+    fn: Callable[[Any], Awaitable[BaseModel]]
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """MCP's CallToolResult, text only: what the model reads."""
+
+    content: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True)
+class ToolRun:
+    """One call: the result for the model, and what the trace needs."""
+
+    result: ToolResult
+    outcome: Outcome
+    error: Exception | None = None
+    error_message: str | None = None  # never an argument value
+
+
+def input_schema(model: type[BaseModel]) -> dict[str, Any]:
+    """The JSON Schema sent to the LLM: Pydantic's, without titles."""
+    schema = model.model_json_schema()
+    # A nested model becomes $defs + $ref, which not every OpenAI-compatible API
+    # accepts. No tool needs one yet, so refuse it instead of flattening.
+    if "$defs" in schema:
+        raise ValueError(f"{model.__name__}: nested models are not supported")
+    return _without_titles(schema)
+
+
+def _without_titles(schema: dict[str, Any]) -> dict[str, Any]:
+    # Pydantic adds a "title" to the model and to each field: noise for the model.
+    result: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "title":
+            continue
+        if key == "properties":
+            # Keys here are field names: a field may well be called "title".
+            result[key] = {name: _without_titles(sub) for name, sub in value.items()}
+        elif isinstance(value, dict):
+            result[key] = _without_titles(value)
+        elif isinstance(value, list):
+            result[key] = [
+                _without_titles(v) if isinstance(v, dict) else v for v in value
+            ]
+        else:
+            result[key] = value
+    return result
+
+
+def _summary(exc: ValidationError) -> str:
+    # Location and reason of each error, never the input: it may be user content.
+    return "; ".join(
+        f"{'.'.join(map(str, error['loc'])) or 'arguments'}: {error['msg']}"
+        for error in exc.errors(include_url=False)
+    )
+
+
+async def call_tool(tool: Tool, arguments: str) -> ToolRun:
+    """Validate the model's raw arguments, then run the tool. Never raises Exception."""
+    try:
+        # One call covers broken JSON, a non-object, a missing field and a wrong type.
+        args = tool.input_model.model_validate_json(arguments)
+    except ValidationError as exc:
+        summary = _summary(exc)
+        content = (
+            f"Error: invalid arguments for '{tool.name}': {summary}."
+            " Fix the arguments and call the tool again."
+        )
+        return ToolRun(ToolResult(content, is_error=True), "invalid_args", exc, summary)
+    try:
+        async with asyncio.timeout(TOOL_TIMEOUT):
+            output = await tool.fn(args)
+        if not isinstance(output, tool.output_model):
+            raise TypeError(
+                f"returned {type(output).__name__}, not {tool.output_model.__name__}"
+            )
+    # Exception only: CancelledError is a BaseException, so a cancelled request
+    # still stops instead of becoming a tool error.
+    except Exception as exc:  # noqa: BLE001
+        content = f"Error: tool '{tool.name}' failed. Do not retry; tell the user."
+        return ToolRun(ToolResult(content, is_error=True), "error", exc, content)
+    return ToolRun(ToolResult(output.model_dump_json()), "ok")

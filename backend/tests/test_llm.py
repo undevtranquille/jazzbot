@@ -6,7 +6,14 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from llm_doubles import ScriptedLLM, lines, server_error, timeout, tool_call
+from llm_doubles import (
+    ScriptedLLM,
+    lines,
+    no_choices,
+    server_error,
+    timeout,
+    tool_call,
+)
 
 from jazzbot import traces
 from jazzbot.llm.gateway import LLMError, LLMGateway, LLMTimeout
@@ -126,3 +133,17 @@ def test_api_key_is_sent_but_never_traced(tmp_path: Path, stream: io.StringIO) -
     assert body["max_completion_tokens"] == 600
     assert body["reasoning_effort"] == "low"
     assert FAKE_KEY not in stream.getvalue()
+
+
+def test_answer_without_choices_raises_llm_error_and_is_traced(
+    profile: ActiveProfile, stream: io.StringIO
+) -> None:
+    gateway = LLMGateway(profile, mock_handler=no_choices)
+
+    with pytest.raises(LLMError) as raised:
+        asyncio.run(gateway.complete(QUESTION))
+
+    assert type(raised.value) is LLMError  # not IndexError: the API answers 503
+    [line] = lines(stream)
+    assert (line["event"], line["level"]) == ("llm.call", "ERROR")
+    assert line["error_type"] == "LLMError"

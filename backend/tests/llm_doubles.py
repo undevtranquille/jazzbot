@@ -7,18 +7,27 @@ from typing import Any
 import httpx2
 
 
-def tool_call(name: str) -> dict[str, Any]:
+def tool_calls(*calls: tuple[str, str]) -> dict[str, Any]:
+    """One assistant message calling each (name, arguments) in order: ids call-1, ...
+
+    `arguments` is the raw text the model writes, so it can be broken on purpose.
+    """
     return {
         "role": "assistant",
         "content": None,
         "tool_calls": [
             {
-                "id": "call-1",
+                "id": f"call-{i}",
                 "type": "function",
-                "function": {"name": name, "arguments": '{"text": "Blue in Green"}'},
+                "function": {"name": name, "arguments": arguments},
             }
+            for i, (name, arguments) in enumerate(calls, start=1)
         ],
     }
+
+
+def tool_call(name: str) -> dict[str, Any]:
+    return tool_calls((name, '{"text": "Blue in Green"}'))
 
 
 def final(text: str) -> dict[str, Any]:
@@ -56,6 +65,20 @@ class ScriptedLLM:
 
 def server_error(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(500, json={"error": {"message": "upstream down"}})
+
+
+def no_choices(request: httpx2.Request) -> httpx2.Response:
+    """A 200 whose body has no choice: an answer we cannot use."""
+    return httpx2.Response(
+        200,
+        json={
+            "id": "chatcmpl-mock",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "mock-model",
+            "choices": [],
+        },
+    )
 
 
 def timeout(request: httpx2.Request) -> httpx2.Response:

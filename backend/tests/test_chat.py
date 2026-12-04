@@ -6,7 +6,15 @@ from collections.abc import Callable, Iterator
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from llm_doubles import ScriptedLLM, final, lines, server_error, timeout, tool_call
+from llm_doubles import (
+    ScriptedLLM,
+    final,
+    lines,
+    no_choices,
+    server_error,
+    timeout,
+    tool_call,
+)
 
 from jazzbot.agent.agent import MAX_STEPS, SYSTEM_PROMPT, Agent
 from jazzbot.api.auth import create_token
@@ -103,8 +111,8 @@ def test_chat_rejects_an_invalid_body(use_llm: UseLLM, body: dict[str, str]) -> 
 
 @pytest.mark.parametrize(
     ("handler", "error"),
-    [(server_error, LLMError), (timeout, LLMTimeout)],
-    ids=["LLMError", "LLMTimeout"],
+    [(server_error, LLMError), (timeout, LLMTimeout), (no_choices, LLMError)],
+    ids=["LLMError", "LLMTimeout", "no_choices"],
 )
 def test_chat_llm_failure_returns_503(
     use_llm: UseLLM,
