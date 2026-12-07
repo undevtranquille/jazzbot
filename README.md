@@ -32,6 +32,7 @@ Windows, clone inside WSL. Open the repository in VS Code and choose "Reopen in 
 dependencies install on create.
 
 ```sh
+make migrate   # create or update the database schema
 make run       # API on http://localhost:8000/docs, mock LLM
 make run-web   # in a second terminal: web chat on http://localhost:5173
 ```
@@ -53,7 +54,7 @@ database password.
 | LLM | mock | mock | real (Groq by default) |
 | Database password | dummy password, local database only (tracked) | dummy `DB_PASSWORD` variable, throwaway PostgreSQL service | `$JAZZBOT_SECRETS_DIR/db_password`, as a compose secret |
 | LLM API key | none | none | `$JAZZBOT_SECRETS_DIR/llm_api_key`, as a compose secret |
-| How to run | `make run`, `make run-web`, `make check`, `make test-integration` | each pull request and push to `main`: `make check`, `make test-integration` | on the host: `make up`, `make smoke`, `make down` |
+| How to run | `make migrate`, `make run`, `make run-web`, `make check`, `make test-integration` | each pull request and push to `main`: `make check`, `make migrate`, `make test-integration` | on the host: `make up`, `make smoke`, `make down` |
 
 A `prod` profile also exists, with the same mechanism, and keeps message text out of the logs.
 

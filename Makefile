@@ -7,7 +7,7 @@
 export GIT_SHA ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 export VITE_GIT_SHA = $(GIT_SHA)
 
-.PHONY: help install run run-web fmt lint test test-integration check build up down smoke release-dry release tag
+.PHONY: help install run run-web migrate fmt lint test test-integration check build up down smoke release-dry release tag
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -23,6 +23,10 @@ run: ## Start the API with auto-reload on http://localhost:8000 (mock LLM)
 
 run-web: ## Start the frontend dev server on http://localhost:5173
 	cd frontend && npm run dev
+
+# An explicit step: the API never migrates at startup, and the image build never does.
+migrate: ## Upgrade the database schema to the latest revision
+	cd backend && uv run alembic upgrade head
 
 fmt: ## Auto-fix lint issues and format the code
 	cd backend && uv run ruff check --fix && uv run ruff format
