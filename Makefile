@@ -7,7 +7,7 @@
 export GIT_SHA ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 export VITE_GIT_SHA = $(GIT_SHA)
 
-.PHONY: help install run run-web migrate fmt lint test test-integration check build up down smoke release-dry release tag
+.PHONY: help install run run-web migrate fmt lint test test-integration check build up down smoke load load-dry release-dry release tag
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -72,6 +72,22 @@ down: ## Stop the local stack (keeps the database volume)
 
 smoke: ## Check /ready and the jazz_sheet table, then two /v1/chat turns against the real LLM (running stack)
 	sh scripts/smoke.sh
+
+# Charts: one directory per source (source.toml and *.jazz files).
+DATA ?= .data
+
+# Host only, after `make up`: the migrate service's image and secret (db_password only),
+# DATA mounted read-only. Refused files are logged; only a setup or database error fails.
+# test -d first: Docker would create a missing bind path as an empty directory, and the
+# load would then succeed with nothing in it.
+load: ## Load the charts from DATA (default .data) into the database (host, after make up)
+	@test -d "$(DATA)" || { echo "make load: $(DATA) is not a directory" >&2; exit 1; }
+	docker compose build api
+	docker compose run --rm -v "$(abspath $(DATA)):/data:ro" migrate python -m jazzbot.charts.loader /data
+
+# Not `make load --dry-run`: make would take --dry-run as its own option (-n).
+load-dry: ## Read and validate DATA (default .data) without a database (dev container only)
+	cd backend && uv run python -m jazzbot.charts.loader --dry-run "$(abspath $(DATA))"
 
 # The release helper: POSIX sh, git, uv and npm.
 # None of these targets pushes: each prints the push command instead.
