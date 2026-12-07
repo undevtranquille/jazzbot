@@ -54,17 +54,23 @@ check: lint test ## Run lint, test and type checks: mypy, vue-tsc (as CI)
 build: ## Build the frontend bundle into frontend/dist
 	cd frontend && npm run build
 
-# --wait returns once healthy. Check the secret files first: compose would mount
-# a missing one as an empty root-owned directory.
-up: ## Build and start the local stack (host only), wait until healthy
+# Check the secret files first: compose would mount a missing one as an empty
+# root-owned directory. Then one step per service, so each failure is clear: the
+# database (healthy), the migration (one-shot, output shown here), the API (healthy).
+# Explicit steps rather than one `up --wait`: Compose versions differ on whether an
+# exited one-shot service counts as a --wait failure. --no-deps: migrate already ran.
+up: ## Build, migrate and start the local stack (host only), wait until healthy
 	@for f in db_password llm_api_key; do test -f "$$JAZZBOT_SECRETS_DIR/$$f" || { echo "missing $$JAZZBOT_SECRETS_DIR/$$f: set JAZZBOT_SECRETS_DIR to a directory holding the files db_password and llm_api_key" >&2; exit 1; }; done
-	docker compose up --build --detach --wait
+	docker compose build api
+	docker compose up --detach --wait db
+	docker compose run --rm migrate || { echo "make up: the migration failed (see the output above); the API was not started" >&2; exit 1; }
+	docker compose up --detach --wait --no-deps api
 
 # No --volumes: deleting the database data stays an explicit, manual choice.
 down: ## Stop the local stack (keeps the database volume)
 	docker compose down
 
-smoke: ## Check /ready, then two /v1/chat turns against the real LLM (running stack)
+smoke: ## Check /ready and the jazz_sheet table, then two /v1/chat turns against the real LLM (running stack)
 	sh scripts/smoke.sh
 
 # The release helper: POSIX sh, git, uv and npm.

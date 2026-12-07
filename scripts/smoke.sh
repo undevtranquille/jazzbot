@@ -1,11 +1,21 @@
 #!/bin/sh
-# make smoke (host only): /ready, then two /v1/chat turns against the real LLM.
-# POSIX sh and curl only: nothing to install on the host (no jq, no python).
+# make smoke (host only): /ready, the jazz_sheet table, then two /v1/chat turns
+# against the real LLM.
+# POSIX sh, curl and docker compose only: nothing to install on the host (no jq, no python).
 set -eu
 
 BASE=http://127.0.0.1:8080
 
 curl --fail --silent --show-error --max-time 5 --write-out '\n' "$BASE/ready"
+
+# The schema: psql inside the db container, over its local socket (no password).
+table=$(docker compose exec -T db psql -U jazzbot -d jazzbot -tAc "SELECT to_regclass('public.jazz_sheet')")
+if [ "$table" != jazz_sheet ]; then
+    echo "jazz_sheet missing: run make up" >&2
+    exit 1
+fi
+revision=$(docker compose exec -T db psql -U jazzbot -d jazzbot -tAc "SELECT version_num FROM alembic_version")
+echo "schema: jazz_sheet present (revision $revision)"
 
 # Chat needs a guest token: take it out of {"access_token":"...",...}.
 token=$(curl --fail --silent --show-error --max-time 5 --request POST "$BASE/v1/auth/token")

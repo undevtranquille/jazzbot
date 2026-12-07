@@ -3,6 +3,8 @@
 # .devcontainer/compose.yml includes this file: keep the `db` and `db_password` names.
 # Never add DB_PASSWORD to an `environment:` block: env vars override the secret
 # file, and they show in plain text in `docker inspect`.
+# Order: db (healthy), then migrate (one-shot: alembic upgrade head), then api.
+# The database lives in the pgdata volume, kept by `make down`.
 
 services:
   db:
@@ -24,7 +26,33 @@ services:
       retries: 15
       start_period: 10s
 
+  # One-shot: brings the schema to the latest revision, then exits. The API never
+  # migrates, and neither does the image build.
+  migrate:
+    # The api's image (built by `make up`), never pulled: the name is local only.
+    image: jazzbot-api:local
+    pull_policy: never
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    environment:
+      DB_HOST: db
+    # The database password only: the migration reads no LLM setting.
+    secrets:
+      - db_password
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
+    # Named, so migrate can run the same image.
+    image: jazzbot-api:local
     build:
       context: ./backend
       # make exports GIT_SHA; a bare `docker compose up` falls back to unknown.
@@ -50,6 +78,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       # The slim image has no curl. urlopen raises on any non-2xx (503 included),
       # so the exit code is non-zero until the DB answers.

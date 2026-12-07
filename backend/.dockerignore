@@ -8,5 +8,8 @@
 !config/
 # The agent's system prompt (prompts/system.md), read at startup.
 !prompts/
+# Alembic: the migrate service runs them from the same image.
+!alembic.ini
+!migrations/
 # Re-exclude bytecode that the allowlisted src/ may contain locally.
 **/__pycache__
