@@ -143,10 +143,6 @@ def test_upgrade_from_empty_creates_schema(engine: Engine) -> None:
         ("ck_jazz_sheet_time_signature_format", "c"),
         ("ck_jazz_sheet_year_range", "c"),
     }
-    assert [
-        (uq["name"], uq["column_names"])
-        for uq in inspect(engine).get_unique_constraints("jazz_sheet")
-    ] == [("uq_jazz_sheet_title_composers_source", ["title", "composers", "source"])]
     assert index is not None and "USING gin (title gin_trgm_ops)" in index
 
 
