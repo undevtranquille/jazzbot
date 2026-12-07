@@ -117,6 +117,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install
         run: make install
+      # Creates pg_trgm and vector: fails if the service image lacks either.
+      - name: Migrate
+        run: make migrate
       - name: Integration tests
         run: make test-integration
 

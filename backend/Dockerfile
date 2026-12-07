@@ -43,6 +43,9 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY config/ config/
 COPY prompts/ prompts/
+# Read by the one-shot migrate service (alembic upgrade head); the API never runs them.
+COPY alembic.ini ./
+COPY migrations/ migrations/
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
