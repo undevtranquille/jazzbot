@@ -42,6 +42,19 @@ To chat with the real LLM: `make up` on the host, then `API_PROXY_TARGET=http://
 `make up` applies the database migrations with a one-shot `migrate` service, then starts the API; the database is kept across `make down` and `make up`.
 To start again from an empty database after a serious bug: `docker compose down --volumes && make up`. This **deletes all data** in the stack's database.
 
+## Charts
+
+Charts are Humdrum `**jazz` files, kept outside the repository in `.data/`, one folder per
+source (a `source.toml` and the `.jazz` files).
+
+```sh
+make load-dry   # validate everything, no database (dev container)
+make load       # write the charts into the database (host, after `make up`)
+```
+
+The reader is strict: a file that breaks the notation is refused with its line and reason.
+The notation is specified in [`backend/src/jazzbot/charts/humdrum.py`](backend/src/jazzbot/charts/humdrum.py).
+
 ## Configuration
 
 The LLM is any provider with an OpenAI-compatible API, Groq by default. A profile in
