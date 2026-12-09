@@ -7,23 +7,9 @@ harmony and analysis, and to suggest ways to practise and improvise, for beginne
 advanced players alike, by combining grounded musical knowledge, deterministic analysis and
 generative AI.
 
-It is a work in progress. Today the agent chats through a web interface, but relies on a
-general-purpose LLM only. Next come the music tools: chord charts, dedicated analysis tools,
-and retrieval over jazz documents with cited sources (RAG).
-
-## Roadmap
-
-### Done
-
-- [x] Agent loop and chat API (`POST /v1/chat`), conversation kept on the server for a while
-- [x] Web chat interface
-- [x] CI: lint, type checks, unit and integration tests, Docker build
-
-### Planned
-
-- [ ] Authentication
-- [ ] Music tools: chord charts and analysis
-- [ ] Retrieval over jazz documents with cited sources (RAG)
+It is a work in progress. Today the agent chats through a web interface and can look up a
+tune and read its chord chart. Next come dedicated analysis tools and retrieval over jazz
+documents with cited sources (RAG).
 
 ## Quick start
 
@@ -69,7 +55,7 @@ database password.
 | LLM | mock | mock | real (Groq by default) |
 | Database password | dummy password, local database only (tracked) | dummy `DB_PASSWORD` variable, throwaway PostgreSQL service | `$JAZZBOT_SECRETS_DIR/db_password`, as a compose secret |
 | LLM API key | none | none | `$JAZZBOT_SECRETS_DIR/llm_api_key`, as a compose secret |
-| How to run | `make migrate`, `make run`, `make run-web`, `make check`, `make test-integration` | each pull request and push to `main`: `make check`, `make migrate`, `make test-integration` | on the host: `make up`, `make smoke`, `make down` |
+| How to run | `make migrate`, `make run`, `make run-web`, `make check`, `make test-integration` | each pull request and push to `main`: `make check`, `make migrate`, `make test-integration` | on the host: `make up`, `make load`, `make smoke`, `make down` |
 
 A `prod` profile also exists, with the same mechanism, and keeps message text out of the logs.
 
