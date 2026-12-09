@@ -16,8 +16,8 @@ from sqlalchemy import Connection, Engine, create_engine, insert, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import NullPool
 
+from jazzbot.charts.models import JazzSheet
 from jazzbot.config import Settings
-from jazzbot.models import JazzSheet
 
 pytestmark = pytest.mark.integration
 

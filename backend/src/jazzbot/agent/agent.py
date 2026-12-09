@@ -8,7 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from jazzbot import traces
-from jazzbot.agent.tools import (
+from jazzbot.agent.tools.contract import (
     Outcome,
     Tool,
     ToolResult,

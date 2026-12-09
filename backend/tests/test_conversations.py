@@ -13,13 +13,13 @@ from fastapi.testclient import TestClient
 from llm_doubles import ScriptedLLM, final, lines, server_error, tool_call
 
 from jazzbot.agent.agent import MAX_STEPS, Agent
-from jazzbot.agent.conversations import (
+from jazzbot.api.auth import create_token
+from jazzbot.api.chat import MAX_REPLY_CHARS, STEP_LIMIT_REPLY
+from jazzbot.api.conversations import (
     IDLE_SECONDS,
     MAX_CONVERSATIONS,
     MAX_USER_MESSAGES,
 )
-from jazzbot.api.auth import create_token
-from jazzbot.api.chat import MAX_REPLY_CHARS, STEP_LIMIT_REPLY
 from jazzbot.llm.gateway import LLMGateway
 from jazzbot.llm.profiles import ActiveProfile
 from jazzbot.main import app

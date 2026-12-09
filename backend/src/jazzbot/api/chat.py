@@ -8,8 +8,8 @@ from pydantic import AfterValidator, BaseModel
 
 from jazzbot import traces
 from jazzbot.agent.agent import Agent, AgentStepLimit
-from jazzbot.agent.conversations import Conversations
 from jazzbot.api.auth import require_token
+from jazzbot.api.conversations import Conversations
 from jazzbot.llm.gateway import LLMError
 
 # Caps bounding the demo's cost, checked by validation (422) before any LLM call.

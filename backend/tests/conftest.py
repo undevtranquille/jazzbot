@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from jazzbot import traces
-from jazzbot.agent.conversations import Conversations
+from jazzbot.api.conversations import Conversations
 from jazzbot.llm.profiles import ActiveProfile, LLMSettings, load_profile
 from jazzbot.main import app
 
