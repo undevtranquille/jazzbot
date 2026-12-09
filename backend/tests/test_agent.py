@@ -12,9 +12,9 @@ import pytest
 from llm_doubles import ScriptedLLM, final, lines, tool_call, tool_calls
 from pydantic import BaseModel, ConfigDict
 
-from jazzbot.agent import tools as tools_module
 from jazzbot.agent.agent import MAX_STEPS, Agent, AgentStepLimit
-from jazzbot.agent.tools import Tool
+from jazzbot.agent.tools import contract as tools_module
+from jazzbot.agent.tools.contract import Tool
 from jazzbot.llm.gateway import LLMError, LLMGateway
 from jazzbot.llm.profiles import ActiveProfile
 

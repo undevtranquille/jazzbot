@@ -1,9 +1,24 @@
-"""Database access: async engine factory and readiness probe."""
+"""Database access: the tables' base class, async engine factory and readiness probe."""
 
-from sqlalchemy import text
+from sqlalchemy import MetaData, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
 
 from jazzbot.config import Settings
+
+# Stable, predictable constraint names: a later migration can drop or alter a
+# constraint by name, and the database's names match the model's.
+NAMING_CONVENTION = {
+    "pk": "pk_%(table_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "ix": "ix_%(table_name)s_%(column_0_name)s",
+}
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 def create_engine_from_settings(settings: Settings) -> AsyncEngine:

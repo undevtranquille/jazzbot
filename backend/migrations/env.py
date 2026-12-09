@@ -6,8 +6,10 @@ from alembic import context
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
+# Imported for its side effect: it registers jazz_sheet on Base.metadata.
+from jazzbot.charts import models  # noqa: F401
 from jazzbot.config import Settings
-from jazzbot.models import Base
+from jazzbot.db import Base
 
 config = context.config
 if config.config_file_name is not None:

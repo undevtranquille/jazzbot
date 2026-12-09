@@ -45,8 +45,8 @@ from sqlalchemy.pool import NullPool
 
 from jazzbot import traces
 from jazzbot.charts.humdrum import HumdrumError, parse
+from jazzbot.charts.models import JazzSheet
 from jazzbot.config import Settings
-from jazzbot.models import JazzSheet
 
 
 class SourceInfo(BaseModel):

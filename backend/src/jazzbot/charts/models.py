@@ -1,4 +1,4 @@
-"""Database tables, mirrored exactly by the migrations in backend/migrations.
+"""The jazz_sheet table, mirrored exactly by the migrations in backend/migrations.
 
 `alembic check` (an integration test) fails if the two drift apart.
 """
@@ -8,26 +8,13 @@ from sqlalchemy import (
     CheckConstraint,
     Identity,
     Index,
-    MetaData,
     SmallInteger,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
 
-# Stable, predictable constraint names: a later migration can drop or alter a
-# constraint by name, and the database's names match the model's.
-NAMING_CONVENTION = {
-    "pk": "pk_%(table_name)s",
-    "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-    "ck": "ck_%(table_name)s_%(constraint_name)s",
-    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
-    "ix": "ix_%(table_name)s_%(column_0_name)s",
-}
-
-
-class Base(DeclarativeBase):
-    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+from jazzbot.db import Base
 
 
 class JazzSheet(Base):

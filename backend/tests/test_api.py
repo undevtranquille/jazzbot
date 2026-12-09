@@ -10,8 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from jazzbot.api.health import get_database_probe, get_settings
 from jazzbot.config import Settings
-from jazzbot.main import app, get_database_probe, get_settings
+from jazzbot.main import app
 
 # Read from the file, not from the installed package: the test proves the version
 # /ready reports is the one in pyproject.toml, not a stale install.
