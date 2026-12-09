@@ -3,18 +3,25 @@
 import asyncio
 import io
 import json
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import httpx2
 import pytest
+from chart_doubles import ANNOTATED
 from llm_doubles import ScriptedLLM, final, lines, tool_call, tool_calls
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from jazzbot.agent.agent import MAX_STEPS, Agent, AgentStepLimit
 from jazzbot.agent.tools import contract as tools_module
+from jazzbot.agent.tools import find_tune as find_tune_module
+from jazzbot.agent.tools import get_chart as get_chart_module
 from jazzbot.agent.tools.contract import Tool
+from jazzbot.charts.queries import Sheet
+from jazzbot.charts.search import Row
 from jazzbot.llm.gateway import LLMError, LLMGateway
 from jazzbot.llm.profiles import ActiveProfile
 
@@ -163,7 +170,7 @@ def test_nested_input_model_is_refused(profile: ActiveProfile) -> None:
         ('["Blue in Green"]', None),
         (
             '{"text": "Blue in Green", "year": 1959}',
-            "year: Extra inputs are not permitted",
+            "year: Extra inputs are not permitted",  # the model needs the key
         ),
     ],
     ids=["broken_json", "missing", "wrong_type", "not_object", "unknown_field"],
@@ -206,16 +213,41 @@ def test_tool_failure_is_reported_to_the_model(
     assert llm.requests[1]["messages"][-1]["content"] == FAILED
 
 
-def test_cancellation_is_not_caught(profile: ActiveProfile) -> None:
+def test_cancellation_is_not_caught_but_traced(
+    profile: ActiveProfile, stream: io.StringIO
+) -> None:
     async def cancelled(args: EchoIn) -> EchoOut:
         raise asyncio.CancelledError
 
-    llm = ScriptedLLM(tool_call("echo_tool"), final("never sent"))
+    cancel_tool = replace(echo_tool, name="cancel_tool", fn=cancelled)
+    llm = ScriptedLLM(
+        tool_calls(("cancel_tool", '{"text": "A"}'), ("echo_tool", '{"text": "B"}')),
+        final("never sent"),
+    )
 
     # A cancelled request must stop, not become a tool error.
     with pytest.raises(asyncio.CancelledError):
-        run(profile, llm, tools=[replace(echo_tool, fn=cancelled)])
+        run(private(profile), llm, tools=[cancel_tool, echo_tool])
     assert len(llm.requests) == 1
+
+    tool, step, agent_run = (e for e in lines(stream) if e["event"] != "llm.call")
+    # The interrupted call is traced before the cancellation goes on.
+    assert set(tool) == ENVELOPE | TOOL_FIELDS
+    assert (tool["event"], tool["tool"], tool["outcome"], tool["level"]) == (
+        "agent.tool",
+        "cancel_tool",
+        "error",
+        "ERROR",
+    )
+    assert (tool["error_type"], tool["result_chars"]) == ("CancelledError", 0)
+    # echo_tool never started: no agent.tool, and not counted as called.
+    assert (step["event"], step["error_type"]) == ("agent.step", "CancelledError")
+    assert step["tools_called"] == ["cancel_tool"]
+    assert (agent_run["event"], agent_run["error_type"]) == (
+        "agent.run",
+        "CancelledError",
+    )
+    assert agent_run["tools_called"] == ["cancel_tool"]
 
 
 def test_two_calls_in_one_message_give_two_tool_messages_in_order(
@@ -240,6 +272,61 @@ def test_two_calls_in_one_message_give_two_tool_messages_in_order(
         "tool_call_id": "call-2",
         "content": '{"text":"echo: B"}',
     }
+
+
+def test_two_calls_in_one_step_give_two_agent_tool_traces_in_order(
+    profile: ActiveProfile, stream: io.StringIO
+) -> None:
+    llm = ScriptedLLM(
+        tool_calls(("echo_tool", '{"text": "A"}'), ("no_such_tool", "{}")),
+        final("Both done."),
+    )
+
+    run(private(profile), llm)
+
+    events = [e for e in lines(stream) if e["event"] in {"agent.tool", "agent.step"}]
+    assert [(e["event"], e.get("tool"), e["step"]) for e in events] == [
+        ("agent.tool", "echo_tool", 0),
+        ("agent.tool", "no_such_tool", 0),
+        ("agent.step", None, 0),
+        ("agent.step", None, 1),
+    ]
+    assert [e.get("outcome") for e in events[:2]] == ["ok", "unknown"]
+    assert events[2]["tools_called"] == ["echo_tool", "no_such_tool"]
+
+
+def test_tool_timeout_is_traced_as_an_error(
+    profile: ActiveProfile, stream: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools_module, "TOOL_TIMEOUT", 0.05)
+    llm = ScriptedLLM(tool_call("echo_tool"), final("The lookup failed, sorry."))
+
+    run(private(profile), llm, tools=[replace(echo_tool, fn=hangs)])
+
+    [event] = tool_events(stream)
+    assert (event["outcome"], event["level"], event["error_type"]) == (
+        "error",
+        "ERROR",
+        "TimeoutError",
+    )
+    assert event["error_message"] == FAILED
+    # Cut at the limit (50 ms), with some slack for the event loop's clock.
+    assert 40 <= event["duration_ms"] < 1000
+
+
+def test_an_unknown_key_name_never_reaches_a_trace(
+    profile: ActiveProfile, stream: io.StringIO
+) -> None:
+    # The model may turn the user's words into a key: the name is content too.
+    llm = ScriptedLLM(
+        tool_calls(("echo_tool", '{"text": "a", "Zzzz Qqqq": 1}')), final("done")
+    )
+
+    run(private(profile), llm)
+
+    [event] = tool_events(stream)
+    assert event["error_message"] == "arguments: Extra inputs are not permitted"
+    assert "Zzzz" not in stream.getvalue()
 
 
 @pytest.mark.parametrize(
@@ -408,3 +495,100 @@ def test_llm_error_ends_the_run_and_is_traced(
     assert (agent_step["event"], agent_step["error_type"]) == ("agent.step", "LLMError")
     assert (agent_run["event"], agent_run["error_type"]) == ("agent.run", "LLMError")
     assert agent_run["steps"] == 1
+
+
+@pytest.mark.parametrize("content", ["", " \n", None], ids=["empty", "blank", "null"])
+def test_empty_answer_is_an_llm_error_and_is_traced(
+    profile: ActiveProfile, stream: io.StringIO, content: str | None
+) -> None:
+    llm = ScriptedLLM({"role": "assistant", "content": content})
+
+    with pytest.raises(LLMError, match="empty"):
+        run(profile, llm)
+
+    llm_call, step, agent_run = lines(stream)
+    # The call itself worked: the answer is what cannot be used.
+    assert (llm_call["event"], llm_call["status"]) == ("llm.call", "ok")
+    assert (step["event"], step["level"], step["error_type"]) == (
+        "agent.step",
+        "ERROR",
+        "LLMError",
+    )
+    assert (agent_run["event"], agent_run["level"], agent_run["error_type"]) == (
+        "agent.run",
+        "ERROR",
+        "LLMError",
+    )
+
+
+class StubEngine:
+    """Stands in for the engine: the queries are stubbed, the connection unused."""
+
+    @asynccontextmanager
+    async def connect(self) -> AsyncIterator[None]:
+        yield None
+
+
+def test_find_tune_then_get_chart_traces_no_content_without_log_content(
+    profile: ActiveProfile, stream: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Invented tune (tests/chart_doubles.py); the queries are stubbed, no database.
+    async def candidates(conn: object, title: str) -> list[Row]:
+        return [
+            Row(
+                id=7,
+                title="Aaaa Bbbb",
+                composers="Cccc, D.",
+                year=1999,
+                similarity=1.0,
+                word_similarity=1.0,
+            )
+        ]
+
+    async def sheet(conn: object, sheet_id: int) -> Sheet:
+        return Sheet(
+            id=7,
+            title="Aaaa Bbbb",
+            composers="Cccc, D.",
+            year=1999,
+            tonality="e-",
+            time_signature="3/4",
+            source="Invented Source",
+            license="CC0-1.0",
+            humdrum=ANNOTATED,
+        )
+
+    monkeypatch.setattr(find_tune_module, "find_candidates", candidates)
+    monkeypatch.setattr(get_chart_module, "get_sheet", sheet)
+    engine = cast(AsyncEngine, StubEngine())
+    tools = [
+        find_tune_module.build_find_tune(engine),
+        get_chart_module.build_get_chart(engine),
+    ]
+    llm = ScriptedLLM(
+        tool_calls(("find_tune", '{"title": "Aaaa Bbbb"}')),
+        tool_calls(("get_chart", '{"chart_id": 7}')),
+        final("Here it is."),
+    )
+
+    run(private(profile), llm, tools=tools)
+
+    # Both tools really ran: the model received the chart.
+    assert "**jazz" in llm.requests[2]["messages"][-1]["content"]
+    events = lines(stream)
+    assert [(e["event"], e.get("tool"), e.get("outcome")) for e in events] == [
+        ("llm.call", None, None),
+        ("agent.tool", "find_tune", "ok"),
+        ("agent.step", None, None),
+        ("llm.call", None, None),
+        ("agent.tool", "get_chart", "ok"),
+        ("agent.step", None, None),
+        ("llm.call", None, None),
+        ("agent.step", None, None),
+        ("agent.run", None, None),
+    ]
+    assert events[-1]["tools_called"] == ["find_tune", "get_chart"]
+    raw = stream.getvalue()
+    # No searched title, no metadata, no chart text.
+    for text in ("Aaaa", "Cccc", "**jazz", "E-:min7"):
+        assert text not in raw

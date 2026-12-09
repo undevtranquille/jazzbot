@@ -80,14 +80,9 @@ async def chat(
 ) -> ChatResponse:
     conversation = conversations.begin(sub, body.conversation_id)
     trace_token = traces.conversation_id.set(str(conversation.id))
-    # Fixed body: the endpoint is public, and the error type is already traced.
-    unavailable = HTTPException(status_code=503, detail="LLM unavailable")
     question = {"role": "user", "content": body.message}
     try:
         reply = await agent.run([*conversation.messages, question])
-        if not reply.strip():
-            # The model wrote nothing: storing it would leave a question unanswered.
-            raise unavailable
         reply = reply[:MAX_REPLY_CHARS]
         conversations.save(conversation, question, reply)
     except AgentStepLimit:
@@ -95,7 +90,9 @@ async def chat(
         reply = STEP_LIMIT_REPLY
         conversations.save(conversation, question, reply)
     except LLMError:
-        raise unavailable from None
+        # Also an empty answer. Fixed body: the endpoint is public, and the error
+        # type is already traced.
+        raise HTTPException(status_code=503, detail="LLM unavailable") from None
     finally:
         conversations.end(conversation)
         traces.conversation_id.reset(trace_token)

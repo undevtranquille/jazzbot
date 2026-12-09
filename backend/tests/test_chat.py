@@ -40,7 +40,7 @@ def words(n: int) -> str:
 @pytest.fixture
 def use_llm(profile: ActiveProfile) -> Iterator[UseLLM]:
     def use(handler: Handler) -> TestClient:
-        # What the lifespan builds (prod's tools: none), over a scripted LLM.
+        # The lifespan's agent without its tools (they need the DB), over a scripted LLM.
         # No `with`: the lifespan does not run, so no DB and no key are needed.
         app.state.agent = Agent(LLMGateway(profile, mock_handler=handler), [])
         return TestClient(app, headers={"Authorization": f"Bearer {create_token()}"})
@@ -109,10 +109,20 @@ def test_chat_rejects_an_invalid_body(use_llm: UseLLM, body: dict[str, str]) -> 
     assert llm.requests == []
 
 
+def blank_answer(request: httpx2.Request) -> httpx2.Response:
+    """A 200 whose answer is only whitespace: nothing to store or show."""
+    return ScriptedLLM(final(" \n"))(request)
+
+
 @pytest.mark.parametrize(
     ("handler", "error"),
-    [(server_error, LLMError), (timeout, LLMTimeout), (no_choices, LLMError)],
-    ids=["LLMError", "LLMTimeout", "no_choices"],
+    [
+        (server_error, LLMError),
+        (timeout, LLMTimeout),
+        (no_choices, LLMError),
+        (blank_answer, LLMError),
+    ],
+    ids=["LLMError", "LLMTimeout", "no_choices", "blank_answer"],
 )
 def test_chat_llm_failure_returns_503(
     use_llm: UseLLM,
@@ -130,7 +140,7 @@ def test_chat_llm_failure_returns_503(
 
 
 def test_chat_step_limit_returns_fixed_reply(use_llm: UseLLM) -> None:
-    # No tools in prod: each call gets "unknown tool" back and calls again.
+    # This agent has no tools: each call gets "unknown tool" back and calls again.
     llm = ScriptedLLM(*[tool_call("echo_tool")] * MAX_STEPS)
 
     response = use_llm(llm).post(CHAT, json={"message": "hi"})

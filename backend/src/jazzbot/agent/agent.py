@@ -16,12 +16,14 @@ from jazzbot.agent.tools.contract import (
     call_tool,
     input_schema,
 )
-from jazzbot.llm.gateway import LLMGateway, Message, ToolCall
+from jazzbot.llm.gateway import LLMError, LLMGateway, Message, ToolCall
 
 MAX_STEPS = 5
 # Relative to the working directory: /app in the image, backend/ in tests.
 SYSTEM_PROMPT = Path("prompts/system.md")
-# WARNING: the model sent bad arguments and may correct them; ERROR: the tool failed.
+# By outcome, not by error_type: invalid_args has one (ValidationError) yet is only a
+# WARNING, since the model may correct its arguments; ERROR: the tool failed or was
+# cancelled.
 _TOOL_LEVELS: dict[Outcome, int] = {
     "ok": logging.INFO,
     "unknown": logging.INFO,
@@ -61,7 +63,8 @@ class Agent:
         ]
 
     async def run(self, history: Sequence[Message]) -> str:
-        """Answer the last message of `history`; raise AgentStepLimit after MAX_STEPS."""
+        """Answer the last message of `history`; raise AgentStepLimit after MAX_STEPS,
+        LLMError on an LLM failure or an empty answer."""
         run_token = traces.run_id.set(str(uuid4()))
         messages: list[Message] = [
             {"role": "system", "content": self._system},
@@ -71,6 +74,7 @@ class Agent:
         tools_called: list[str] = []
         error: BaseException | None = None
         try:
+            # The traced `step` is this 0-based index; agent.run's `steps` is a count.
             for step in range(MAX_STEPS):
                 steps += 1
                 reply = await self._step(step, messages, tools_called)
@@ -102,9 +106,11 @@ class Agent:
             completion = await self._gateway.complete(messages, self._schemas)
             finish_reason = completion.finish_reason
             if not completion.tool_calls:
-                return completion.content or ""
-            called = [call.name for call in completion.tool_calls]
-            tools_called.extend(called)
+                reply = completion.content or ""
+                if not reply.strip():
+                    # Nothing to show or store: an unusable answer, as with no choices.
+                    raise LLMError("LLM answer is empty")
+                return reply
             messages.append(
                 {
                     "role": "assistant",
@@ -123,6 +129,9 @@ class Agent:
                 }
             )
             for call in completion.tool_calls:
+                # Counted as it starts: after a cancellation, the rest never ran.
+                called.append(call.name)
+                tools_called.append(call.name)
                 messages.append(
                     {
                         "role": "tool",
@@ -154,7 +163,12 @@ class Agent:
                 ToolResult(content, is_error=True), "unknown", error_message=content
             )
         else:
-            run = await call_tool(tool, call.arguments)
+            try:
+                run = await call_tool(tool, call.arguments)
+            except BaseException as exc:
+                # Only a cancellation gets here: trace the interrupted call, go on.
+                self._trace_tool(call, ToolRun(ToolResult(""), "error", exc), start)
+                raise
         self._trace_tool(call, run, start)
         return run.result.content
 
