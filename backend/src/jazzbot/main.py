@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, Response
 
 from jazzbot import traces
 from jazzbot.agent.agent import Agent
+from jazzbot.agent.tools.find_tune import build_find_tune
 from jazzbot.api import auth, chat, health
 from jazzbot.api.conversations import Conversations
 from jazzbot.config import Settings
@@ -22,14 +23,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Settings are read here, not at import time: importing the app (tests, tools)
     # needs no password, while starting it without one still fails fast.
     settings = Settings()
-    # No try: a missing profile, key or prompt stops startup. Built before the
-    # engine, so a failure leaves nothing to dispose.
-    app.state.agent = Agent(LLMGateway(load_profile(LLMSettings())), [])
-    app.state.conversations = Conversations()
     engine = create_engine_from_settings(settings)
     app.state.settings = settings
     app.state.engine = engine
     try:
+        # A missing profile, key or prompt still stops startup; the engine is
+        # disposed on the way out.
+        tools = [build_find_tune(engine)]
+        app.state.agent = Agent(LLMGateway(load_profile(LLMSettings())), tools)
+        app.state.conversations = Conversations()
         yield
     finally:
         await engine.dispose()
