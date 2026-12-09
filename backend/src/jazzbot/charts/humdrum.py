@@ -221,6 +221,8 @@ _KEY_RE = re.compile(r"\*([A-Ga-g])([-#]?):")
 # "!!!KEY: value": one space after the colon, no tab, no blank around the value.
 _REFERENCE_RE = re.compile(r"!!!([^\s:]+): (\S(?:[^\t]*\S)?)")
 _COMPOSER_KEY_RE = re.compile(r"COM[0-9]*")
+# The references parse reads: title, composers, year.
+_KEPT_REFERENCE_RE = re.compile(r"!!!(?:OTL|COM[0-9]*|ODT):")
 
 
 def _spell(note: str) -> str:
@@ -574,3 +576,12 @@ def parse(text: str) -> Chart:
     for number, line in enumerate(lines, start=1):
         reader.read(number, line)
     return reader.chart(last_line=len(lines))
+
+
+def strip_extras(text: str) -> str:
+    """`text` without comments and without references other than OTL, COM and ODT."""
+    return "\n".join(
+        line
+        for line in text.split("\n")
+        if not line.startswith("!!") or _KEPT_REFERENCE_RE.match(line)
+    )

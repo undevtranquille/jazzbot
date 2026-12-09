@@ -1,4 +1,4 @@
-"""Invented chart trees for the loader tests (CC0-1.0): sources, charts, files."""
+"""Invented charts for the tests (CC0-1.0): sources, charts, files."""
 
 from pathlib import Path
 
@@ -32,3 +32,58 @@ def tune(title: str, *composers: str, key: str = "*C:") -> str:
 
 # Rejected by the reader at line 4 (the line after the spine): unknown interpretation.
 BROKEN = "!!!OTL: Broken Tune\n!!!COM: Nobody, A.\n**jazz\n*Unknown\n*-\n"
+
+
+# References the reader does not use and comments, before, inside and after the spine.
+ANNOTATED = """\
+!!!OTL: Aaaa Bbbb
+!!!COM1: Cccc, D.
+!!!COM2: Eeee, F.
+!!!ODT: 1999
+!!!ENC: Gggg, H.
+!! invented for the tests
+**jazz
+*M3/4
+*e-:
+*>[A,B,A]
+*>A
+2.E-:min7
+=
+4A-7
+4G-:maj7
+4B7sus
+=
+!! second section
+*>B
+2.Fh7
+=
+2.D7#9
+==
+*-
+!!!RDF: none
+"""
+
+# ANNOTATED with only its title, composer and year references.
+STRIPPED = """\
+!!!OTL: Aaaa Bbbb
+!!!COM1: Cccc, D.
+!!!COM2: Eeee, F.
+!!!ODT: 1999
+**jazz
+*M3/4
+*e-:
+*>[A,B,A]
+*>A
+2.E-:min7
+=
+4A-7
+4G-:maj7
+4B7sus
+=
+*>B
+2.Fh7
+=
+2.D7#9
+==
+*-
+"""

@@ -1,8 +1,10 @@
 """LLM gateway: llm.call traces, typed errors, concurrency, key hygiene (LLM mocked)."""
 
 import asyncio
+import contextlib
 import io
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -147,3 +149,50 @@ def test_answer_without_choices_raises_llm_error_and_is_traced(
     [line] = lines(stream)
     assert (line["event"], line["level"]) == ("llm.call", "ERROR")
     assert line["error_type"] == "LLMError"
+
+
+@pytest.mark.parametrize(
+    ("handler", "status", "level"),
+    [
+        (None, "ok", "INFO"),  # the test profile's echo
+        (server_error, "error", "ERROR"),
+        (timeout, "error", "ERROR"),
+        (no_choices, "error", "ERROR"),
+    ],
+    ids=["ok", "provider_error", "timeout", "no_choices"],
+)
+def test_llm_call_states_its_status(
+    profile: ActiveProfile,
+    stream: io.StringIO,
+    handler: Any,
+    status: str,
+    level: str,
+) -> None:
+    gateway = LLMGateway(profile, mock_handler=handler)
+
+    with contextlib.suppress(LLMError):
+        asyncio.run(gateway.complete(QUESTION))
+
+    [line] = lines(stream)
+    assert (line["event"], line["status"], line["level"]) == ("llm.call", status, level)
+
+
+def test_cancelled_call_is_traced_then_passed_on(
+    profile: ActiveProfile, stream: io.StringIO
+) -> None:
+    def cancelled(request: httpx2.Request) -> httpx2.Response:
+        raise asyncio.CancelledError
+
+    gateway = LLMGateway(profile, mock_handler=cancelled)
+
+    # Not wrapped in LLMError: a cancelled request must stop, not become a 503.
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(gateway.complete(QUESTION))
+
+    [line] = lines(stream)
+    assert (line["event"], line["status"], line["level"]) == (
+        "llm.call",
+        "error",
+        "ERROR",
+    )
+    assert line["error_type"] == "CancelledError"

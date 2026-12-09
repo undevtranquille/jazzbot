@@ -112,7 +112,8 @@ class LLMGateway:
                 ),
                 reasoning_effort=self._profile.reasoning_effort or openai.omit,
             )
-        except Exception as exc:
+        # BaseException: a cancelled call is traced too, then passed on unwrapped.
+        except BaseException as exc:
             self._trace(messages, start, error=exc)
             if isinstance(exc, openai.APITimeoutError):
                 raise LLMTimeout("LLM call timed out") from exc
@@ -151,7 +152,7 @@ class LLMGateway:
         start: float,
         *,
         completion: Completion | None = None,
-        error: Exception | None = None,
+        error: BaseException | None = None,
     ) -> None:
         tool_calls = completion.tool_calls if completion else []
         fields: dict[str, Any] = {
@@ -160,6 +161,7 @@ class LLMGateway:
             "tokens_in": completion.tokens_in if completion else None,
             "tokens_out": completion.tokens_out if completion else None,
             "latency_ms": round((time.perf_counter() - start) * 1000),
+            "status": "error" if error else "ok",
             # The SDK's class name: more precise than ours (RateLimitError, ...).
             "error_type": type(error).__name__ if error else None,
             "finish_reason": completion.finish_reason if completion else None,

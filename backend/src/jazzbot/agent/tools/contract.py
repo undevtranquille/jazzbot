@@ -38,8 +38,9 @@ class ToolRun:
 
     result: ToolResult
     outcome: Outcome
-    error: Exception | None = None
-    error_message: str | None = None  # never an argument value
+    # BaseException: the agent also records a cancelled call.
+    error: BaseException | None = None
+    error_message: str | None = None  # traced: never an argument value or key name
 
 
 def input_schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -72,12 +73,17 @@ def _without_titles(schema: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _summary(exc: ValidationError) -> str:
+def _summary(exc: ValidationError, *, keys: bool) -> str:
     # Location and reason of each error, never the input: it may be user content.
-    return "; ".join(
-        f"{'.'.join(map(str, error['loc'])) or 'arguments'}: {error['msg']}"
-        for error in exc.errors(include_url=False)
-    )
+    # An unknown key's name is written by the model, so it may hold the user's words
+    # too: the model gets it back to fix its call (keys=True), the trace does not.
+    parts = []
+    for error in exc.errors(include_url=False):
+        loc = error["loc"]
+        if not keys and error["type"] == "extra_forbidden":
+            loc = loc[:-1]
+        parts.append(f"{'.'.join(map(str, loc)) or 'arguments'}: {error['msg']}")
+    return "; ".join(parts)
 
 
 async def call_tool(tool: Tool, arguments: str) -> ToolRun:
@@ -86,12 +92,16 @@ async def call_tool(tool: Tool, arguments: str) -> ToolRun:
         # One call covers broken JSON, a non-object, a missing field and a wrong type.
         args = tool.input_model.model_validate_json(arguments)
     except ValidationError as exc:
-        summary = _summary(exc)
         content = (
-            f"Error: invalid arguments for '{tool.name}': {summary}."
+            f"Error: invalid arguments for '{tool.name}': {_summary(exc, keys=True)}."
             " Fix the arguments and call the tool again."
         )
-        return ToolRun(ToolResult(content, is_error=True), "invalid_args", exc, summary)
+        return ToolRun(
+            ToolResult(content, is_error=True),
+            "invalid_args",
+            exc,
+            _summary(exc, keys=False),
+        )
     try:
         async with asyncio.timeout(TOOL_TIMEOUT):
             output = await tool.fn(args)

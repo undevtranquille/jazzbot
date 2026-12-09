@@ -8,6 +8,7 @@ from fractions import Fraction
 from itertools import combinations
 
 import pytest
+from chart_doubles import ANNOTATED, STRIPPED, tune
 
 from jazzbot.charts.humdrum import (
     QUALITIES,
@@ -16,6 +17,7 @@ from jazzbot.charts.humdrum import (
     Measure,
     Part,
     parse,
+    strip_extras,
 )
 
 HEAD = "!!!OTL: Invented Tune\n!!!COM: Nobody, A.\n!!!ODT: 1999\n"
@@ -703,3 +705,15 @@ def test_rejects_missing_metadata(text: str, line: int, reason: str) -> None:
 
     assert error.line == line
     assert reason in error.reason
+
+
+# --- strip_extras --------------------------------------------------------------
+
+
+def test_strip_extras_keeps_title_composers_year() -> None:
+    assert strip_extras(ANNOTATED) == STRIPPED
+
+
+@pytest.mark.parametrize("text", [ANNOTATED, tune("Aaaa Bbbb", "Cccc, D.")])
+def test_strip_extras_reads_back_the_same_chart(text: str) -> None:
+    assert parse(strip_extras(text)) == parse(text)
