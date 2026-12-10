@@ -7,13 +7,15 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any, TextIO
 
+from opentelemetry import trace
+
 # Contextvars, not arguments: each asyncio task sees its own conversation, run and step.
 conversation_id: ContextVar[str | None] = ContextVar("conversation_id", default=None)
 run_id: ContextVar[str | None] = ContextVar("run_id", default=None)
 step: ContextVar[int | None] = ContextVar("step", default=None)
 
 # conversation_id is left out: an event may name another conversation (an eviction).
-_ENVELOPE = ("ts", "level", "event", "run_id", "step")
+_ENVELOPE = ("ts", "level", "event", "run_id", "step", "trace_id")
 
 _logger = logging.getLogger("jazzbot.trace")
 
@@ -29,6 +31,10 @@ class JsonFormatter(logging.Formatter):
             "run_id": getattr(record, "run_id", None),
             "step": getattr(record, "step", None),
         }
+        # Only while a span is active: with tracing off, lines are unchanged.
+        trace_id = getattr(record, "trace_id", None)
+        if trace_id is not None:
+            envelope["trace_id"] = trace_id
         fields: dict[str, Any] = getattr(record, "fields", {})
         # default=str: a non-JSON value degrades to text instead of losing the event.
         return json.dumps(envelope | fields, default=str)
@@ -51,6 +57,8 @@ def emit(event: str, level: int = logging.INFO, /, **fields: Any) -> None:
     # `fields` and is rejected below instead of silently becoming the level.
     if clash := fields.keys() & _ENVELOPE:
         raise ValueError(f"fields reuse envelope names: {sorted(clash)}")
+    # Links the line to its trace in Phoenix; a no-op tracer gives an invalid context.
+    span_context = trace.get_current_span().get_span_context()
     _logger.log(
         level,
         event,
@@ -58,6 +66,9 @@ def emit(event: str, level: int = logging.INFO, /, **fields: Any) -> None:
             "conversation_id": conversation_id.get(),
             "run_id": run_id.get(),
             "step": step.get(),
+            "trace_id": (
+                format(span_context.trace_id, "032x") if span_context.is_valid else None
+            ),
             "fields": fields,
         },
     )

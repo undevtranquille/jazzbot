@@ -26,6 +26,7 @@ make run-web   # in a second terminal: web chat on http://localhost:5173
 The mock answers `mock: <your question>`: no key, no network. Run `make` to list every target.
 To chat with the real LLM: `make up` on the host, then `API_PROXY_TARGET=http://host.docker.internal:8080 make run-web` in the dev container.
 `make up` applies the database migrations with a one-shot `migrate` service, then starts the API; the database is kept across `make down` and `make up`.
+`make up` also starts Phoenix: the traces of each turn are on http://localhost:6006.
 To start again from an empty database after a serious bug: `docker compose down --volumes && make up`. This **deletes all data** in the stack's database.
 
 ## Charts

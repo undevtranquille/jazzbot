@@ -8,8 +8,11 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from openinference.instrumentation.openai import OpenAIInstrumentor
+from opentelemetry.trace import NoOpTracer
 from pydantic import ValidationError
 
+from jazzbot import telemetry
 from jazzbot.api.health import get_database_probe, get_settings
 from jazzbot.config import Settings
 from jazzbot.main import app
@@ -71,6 +74,19 @@ def test_startup_fails_without_llm_profile(monkeypatch: pytest.MonkeyPatch) -> N
         TestClient(app),
     ):
         pass
+
+
+def test_startup_without_endpoint_configures_no_tracing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DB_PASSWORD", "unit-test-not-a-secret")  # Settings() passes
+    monkeypatch.delenv("OTLP_TRACES_ENDPOINT", raising=False)
+
+    # `with` runs the lifespan: the app starts without a collector.
+    with TestClient(app):
+        # No provider: the SDK is not patched and our spans are no-ops.
+        assert not OpenAIInstrumentor().is_instrumented_by_opentelemetry
+        assert isinstance(telemetry.tracer(), NoOpTracer)
 
 
 def test_startup_fails_without_system_md(

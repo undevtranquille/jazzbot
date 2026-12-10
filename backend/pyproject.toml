@@ -8,6 +8,12 @@ dependencies = [
     "fastapi>=0.165.0",
     "httpx2>=2.16.2",
     "openai>=3.55.1",
+    "openinference-instrumentation>=0.1.84",
+    "openinference-instrumentation-openai>=0.1.78",
+    "openinference-semantic-conventions>=0.1.48",
+    "opentelemetry-api>=1.45.3",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+    "opentelemetry-sdk>=1.45.3",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.15.1",
@@ -25,7 +31,13 @@ build-backend = "uv_build"
 required-version = "==0.13.9"
 # Cooldown: releases younger than 7 days are held back here,
 # never in [project] dependencies. Drop each pin once newer releases are 7 days old.
-constraint-dependencies = ["openai==3.55.1"]
+constraint-dependencies = [
+    "openai==3.55.1",
+    "opentelemetry-exporter-otlp-proto-http==1.45.3",
+    "opentelemetry-instrumentation==0.66b3",
+    "opentelemetry-sdk==1.45.3",
+    "protobuf==7.36.2",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

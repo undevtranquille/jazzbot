@@ -5,6 +5,7 @@
 # file, and they show in plain text in `docker inspect`.
 # Order: db (healthy), then migrate (one-shot: alembic upgrade head), then api.
 # The database lives in the pgdata volume, kept by `make down`.
+# phoenix (traces) is in the `dev` profile: `make up` starts it, the dev container does not.
 
 services:
   db:
@@ -61,6 +62,8 @@ services:
     environment:
       DB_HOST: db
       JAZZBOT_LLM_PROFILE: dev
+      # Not a secret. Unset elsewhere (tests, CI, prod): tracing off, no network.
+      OTLP_TRACES_ENDPOINT: http://phoenix:6006/v1/traces
     secrets:
       - db_password
       - llm_api_key
@@ -93,6 +96,30 @@ services:
       retries: 10
       start_period: 5s
 
+  # Traces of the dev stack: UI and OTLP/HTTP on 6006. The api does not depend on it:
+  # with phoenix stopped, spans are dropped and requests still succeed.
+  phoenix:
+    # arizephoenix/phoenix:version-22.1.0-nonroot, multi-arch index digest: bump both.
+    image: arizephoenix/phoenix:version-22.1.0-nonroot@sha256:c72f6ca6d61b19d1f037c4e0830d030ef219d6ef31076a7d2b8b0adc191dcccd
+    profiles: [dev]
+    environment:
+      # SQLite database in the named volume: traces survive the container.
+      PHOENIX_WORKING_DIR: /home/nonroot
+      # Nothing leaves the machine: no usage pixels, no web fonts or price fetches.
+      PHOENIX_TELEMETRY_ENABLED: "false"
+      PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
+    # Mounted on the nonroot user's home, which exists in the image: Docker copies its
+    # ownership into the empty volume. A new sub-path would be owned by root.
+    volumes:
+      - phoenix-data:/home/nonroot
+    # Loopback only. 4317 (OTLP/gRPC) is not published: the api sends over HTTP.
+    ports:
+      - "127.0.0.1:6006:6006"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
 secrets:
   db_password:
     file: ${JAZZBOT_SECRETS_DIR:?set JAZZBOT_SECRETS_DIR to the directory holding db_password}/db_password
@@ -102,3 +129,4 @@ secrets:
 
 volumes:
   pgdata:
+  phoenix-data:

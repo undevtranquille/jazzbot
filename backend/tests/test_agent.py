@@ -348,7 +348,8 @@ def test_an_unknown_key_name_never_reaches_a_trace(
             "unknown",
             "INFO",
             None,
-            "Error: unknown tool 'no_such_tool'. Available tools: echo_tool.",
+            # The model's name for the tool stays out: it may hold the user's words.
+            "Error: unknown tool. Available tools: echo_tool.",
         ),
     ],
     ids=["ok", "invalid_args", "error", "unknown"],
@@ -529,10 +530,10 @@ class StubEngine:
         yield None
 
 
-def test_find_tune_then_get_chart_traces_no_content_without_log_content(
-    profile: ActiveProfile, stream: io.StringIO, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Invented tune (tests/chart_doubles.py); the queries are stubbed, no database.
+def chart_tools(monkeypatch: pytest.MonkeyPatch) -> list[Tool]:
+    """find_tune and get_chart on an invented tune (tests/chart_doubles.py), queries
+    stubbed: no database."""
+
     async def candidates(conn: object, title: str) -> list[Row]:
         return [
             Row(
@@ -561,17 +562,27 @@ def test_find_tune_then_get_chart_traces_no_content_without_log_content(
     monkeypatch.setattr(find_tune_module, "find_candidates", candidates)
     monkeypatch.setattr(get_chart_module, "get_sheet", sheet)
     engine = cast(AsyncEngine, StubEngine())
-    tools = [
+    return [
         find_tune_module.build_find_tune(engine),
         get_chart_module.build_get_chart(engine),
     ]
-    llm = ScriptedLLM(
+
+
+def chart_turn() -> ScriptedLLM:
+    """The model looks the tune up, fetches its chart, then answers."""
+    return ScriptedLLM(
         tool_calls(("find_tune", '{"title": "Aaaa Bbbb"}')),
         tool_calls(("get_chart", '{"chart_id": 7}')),
         final("Here it is."),
     )
 
-    run(private(profile), llm, tools=tools)
+
+def test_find_tune_then_get_chart_traces_no_content_without_log_content(
+    profile: ActiveProfile, stream: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = chart_turn()
+
+    run(private(profile), llm, tools=chart_tools(monkeypatch))
 
     # Both tools really ran: the model received the chart.
     assert "**jazz" in llm.requests[2]["messages"][-1]["content"]
