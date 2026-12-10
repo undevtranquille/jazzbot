@@ -108,6 +108,8 @@ services:
       # Nothing leaves the machine: no usage pixels, no web fonts or price fetches.
       PHOENIX_TELEMETRY_ENABLED: "false"
       PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
+      # Phoenix 21+ turns auth on in Docker; off here: loopback-only port, dev data.
+      PHOENIX_ENABLE_AUTH: "false"
     # Mounted on the nonroot user's home, which exists in the image: Docker copies its
     # ownership into the empty volume. A new sub-path would be owned by root.
     volumes:
