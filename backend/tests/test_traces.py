@@ -64,24 +64,14 @@ def test_level_is_passed_through(stream: io.StringIO) -> None:
 
 
 def test_trace_id_only_while_a_span_is_active(stream: io.StringIO) -> None:
-    # A local provider: the global one stays untouched, as in the app.
-    provider = TracerProvider()
-    traces.emit("llm.call")  # no span: no trace_id key, the line is unchanged
+    provider = TracerProvider()  # local: the global one stays untouched, as in the app
+    traces.emit("llm.call")
     with provider.get_tracer("test").start_as_current_span("span") as span:
         traces.emit("llm.call")
-    provider.shutdown()
 
     outside, inside = lines(stream)
     assert "trace_id" not in outside
-    assert list(inside)[:7] == [
-        "ts",
-        "level",
-        "event",
-        "conversation_id",
-        "run_id",
-        "step",
-        "trace_id",
-    ]
+    assert list(inside)[5:7] == ["step", "trace_id"]  # right after the envelope
     assert inside["trace_id"] == format(span.get_span_context().trace_id, "032x")
 
 

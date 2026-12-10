@@ -531,9 +531,7 @@ class StubEngine:
 
 
 def chart_tools(monkeypatch: pytest.MonkeyPatch) -> list[Tool]:
-    """find_tune and get_chart on an invented tune (tests/chart_doubles.py), queries
-    stubbed: no database."""
-
+    # Invented tune (tests/chart_doubles.py); the queries are stubbed, no database.
     async def candidates(conn: object, title: str) -> list[Row]:
         return [
             Row(
@@ -568,19 +566,14 @@ def chart_tools(monkeypatch: pytest.MonkeyPatch) -> list[Tool]:
     ]
 
 
-def chart_turn() -> ScriptedLLM:
-    """The model looks the tune up, fetches its chart, then answers."""
-    return ScriptedLLM(
+def test_find_tune_then_get_chart_traces_no_content_without_log_content(
+    profile: ActiveProfile, stream: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = ScriptedLLM(
         tool_calls(("find_tune", '{"title": "Aaaa Bbbb"}')),
         tool_calls(("get_chart", '{"chart_id": 7}')),
         final("Here it is."),
     )
-
-
-def test_find_tune_then_get_chart_traces_no_content_without_log_content(
-    profile: ActiveProfile, stream: io.StringIO, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    llm = chart_turn()
 
     run(private(profile), llm, tools=chart_tools(monkeypatch))
 

@@ -82,9 +82,7 @@ def test_startup_without_endpoint_configures_no_tracing(
     monkeypatch.setenv("DB_PASSWORD", "unit-test-not-a-secret")  # Settings() passes
     monkeypatch.delenv("OTLP_TRACES_ENDPOINT", raising=False)
 
-    # `with` runs the lifespan: the app starts without a collector.
-    with TestClient(app):
-        # No provider: the SDK is not patched and our spans are no-ops.
+    with TestClient(app):  # runs the lifespan
         assert not OpenAIInstrumentor().is_instrumented_by_opentelemetry
         assert isinstance(telemetry.tracer(), NoOpTracer)
 

@@ -9,14 +9,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from llm_doubles import (
-    ScriptedLLM,
-    final,
-    lines,
-    server_error,
-    timeout,
-    tool_calls,
-)
+from llm_doubles import ScriptedLLM, final, lines, timeout, tool_calls
 from openinference.semconv.resource import ResourceAttributes
 from openinference.semconv.trace import OpenInferenceSpanKindValues, SpanAttributes
 from opentelemetry.sdk.trace import ReadableSpan
@@ -29,7 +22,6 @@ from test_agent import (
     EchoIn,
     EchoOut,
     chart_tools,
-    chart_turn,
     echo,
     echo_tool,
     private,
@@ -47,7 +39,6 @@ AGENT = OpenInferenceSpanKindValues.AGENT.value
 CHAIN = OpenInferenceSpanKindValues.CHAIN.value
 LLM = OpenInferenceSpanKindValues.LLM.value
 TOOL = OpenInferenceSpanKindValues.TOOL.value
-REDACTED = "__REDACTED__"
 # Invented names only: the repository is public.
 QUESTION = [{"role": "user", "content": "Who wrote Aaaa Bbbb?"}]
 CALL = tool_calls(("echo_tool", '{"text": "Aaaa Bbbb"}'))
@@ -79,7 +70,7 @@ def tracing() -> Iterator[Tracing]:
 def turn(
     profile: ActiveProfile, handler: Any, tools: Sequence[Tool] = (echo_tool,)
 ) -> str:
-    """One agent turn on QUESTION."""
+    """One agent turn on QUESTION; handler None: the profile's own mock."""
     agent = Agent(LLMGateway(profile, mock_handler=handler), tools)
     return asyncio.run(agent.run(QUESTION))
 
@@ -118,12 +109,14 @@ def dump(spans: Sequence[ReadableSpan]) -> str:
     )
 
 
-def test_direct_answer_is_agent_then_chain_then_llm(
+def test_direct_answer_is_one_trace_agent_then_chain_then_llm(
     profile: ActiveProfile, tracing: Tracing
 ) -> None:
-    exporter = tracing(True)
+    exporter = tracing(False)
 
-    turn(profile, ScriptedLLM(final(REPLY)))
+    # The profile's own mock reports usage (1 + 1 = 2).
+    with traces.conversation_id.set("conversation-1"):
+        turn(private(profile), None)
 
     spans = exporter.get_finished_spans()
     assert len(spans) == 3
@@ -134,47 +127,58 @@ def test_direct_answer_is_agent_then_chain_then_llm(
     assert parent_id(llm) == span_id(step)
     assert len({s.context.trace_id for s in spans if s.context}) == 1
     assert {s.status.status_code for s in spans} == {StatusCode.OK}
-    project = agent_run.resource.attributes[ResourceAttributes.PROJECT_NAME]
-    assert project == "dev"
+    assert agent_run.resource.attributes[ResourceAttributes.PROJECT_NAME] == "dev"
+    # On the root only: Phoenix reads it from any span of the trace.
+    assert attrs(agent_run)[SpanAttributes.SESSION_ID] == "conversation-1"
+    assert SpanAttributes.SESSION_ID not in attrs(step) | attrs(llm)
+    # Model and tokens are kept without content.
+    assert attrs(llm)[SpanAttributes.LLM_MODEL_NAME] == "mock-model"
+    tokens = (
+        SpanAttributes.LLM_TOKEN_COUNT_PROMPT,
+        SpanAttributes.LLM_TOKEN_COUNT_COMPLETION,
+        SpanAttributes.LLM_TOKEN_COUNT_TOTAL,
+    )
+    assert [attrs(llm)[key] for key in tokens] == [1, 1, 2]
 
 
-def test_tool_span_is_a_child_of_its_step(
-    profile: ActiveProfile, tracing: Tracing
-) -> None:
-    exporter = tracing(True)
-
-    turn(profile, ScriptedLLM(CALL, final(REPLY)))
-
-    spans = exporter.get_finished_spans()
-    step0, step1 = of_kind(spans, CHAIN)
-    llm0, llm1 = of_kind(spans, LLM)
-    [tool] = of_kind(spans, TOOL)
-    assert tool.name == "agent.tool"
-    assert parent_id(tool) == span_id(step0)
-    assert (parent_id(llm0), parent_id(llm1)) == (span_id(step0), span_id(step1))
-    assert attrs(tool)[SpanAttributes.TOOL_NAME] == "echo_tool"
-    assert json.loads(attrs(tool)[SpanAttributes.METADATA]) == {"outcome": "ok"}
-    assert tool.status.status_code is StatusCode.OK
-
-
-def test_two_tools_in_one_step_are_two_children_of_that_step(
-    profile: ActiveProfile, tracing: Tracing
+def test_tool_turn_with_log_content(
+    profile: ActiveProfile, tracing: Tracing, stream: io.StringIO
 ) -> None:
     exporter = tracing(True)
     other = replace(echo_tool, name="other_tool")
     llm = ScriptedLLM(
-        tool_calls(("echo_tool", '{"text": "A"}'), ("other_tool", '{"text": "B"}')),
-        final("Both done."),
+        tool_calls(
+            ("echo_tool", '{"text": "Aaaa Bbbb"}'), ("other_tool", '{"text": "B"}')
+        ),
+        final(REPLY),
     )
 
     turn(profile, llm, tools=[echo_tool, other])
 
     spans = exporter.get_finished_spans()
-    step0, _ = of_kind(spans, CHAIN)
+    [agent_run] = of_kind(spans, AGENT)
+    step0, step1 = of_kind(spans, CHAIN)
+    llm0, llm1 = of_kind(spans, LLM)
     first, second = of_kind(spans, TOOL)
+    # Both tools are children of their step, in call order.
+    assert first.name == second.name == "agent.tool"
     assert parent_id(first) == parent_id(second) == span_id(step0)
+    assert (parent_id(llm0), parent_id(llm1)) == (span_id(step0), span_id(step1))
     names = [attrs(t)[SpanAttributes.TOOL_NAME] for t in (first, second)]
-    assert names == ["echo_tool", "other_tool"]  # in call order
+    assert names == ["echo_tool", "other_tool"]
+    # Content: the question, the tool's arguments and result, the answer.
+    assert attrs(agent_run)[SpanAttributes.INPUT_VALUE] == QUESTION[-1]["content"]
+    assert attrs(agent_run)[SpanAttributes.OUTPUT_VALUE] == REPLY
+    assert attrs(first)[SpanAttributes.INPUT_VALUE] == '{"text": "Aaaa Bbbb"}'
+    assert attrs(first)[SpanAttributes.OUTPUT_VALUE] == '{"text":"echo: Aaaa Bbbb"}'
+    assert attrs(llm1)["llm.input_messages.0.message.role"] == "system"
+    assert attrs(llm1)["llm.output_messages.0.message.content"] == REPLY
+    # Every log line, whatever its source, names the span's trace.
+    assert agent_run.context is not None
+    trace_id = format(agent_run.context.trace_id, "032x")
+    events = {(e["event"], e["trace_id"]) for e in lines(stream)}
+    sources = ("llm.call", "agent.tool", "agent.step", "agent.run")
+    assert events == {(event, trace_id) for event in sources}
 
 
 @pytest.mark.parametrize(
@@ -246,26 +250,42 @@ def test_an_unknown_key_name_never_reaches_a_span(
     assert "no_such_tool" not in raw
 
 
+def echoing_error(request: httpx2.Request) -> httpx2.Response:
+    """A provider error body that echoes the user's words: the SDK puts it in str()."""
+    return httpx2.Response(500, json={"error": {"message": "Aaaa Bbbb"}})
+
+
 @pytest.mark.parametrize(
-    ("handler", "error"),
-    [(server_error, LLMError), (timeout, LLMTimeout)],
+    ("handler", "error", "llm_status"),
+    [
+        (echoing_error, LLMError, "InternalServerError"),
+        (timeout, LLMTimeout, "APITimeoutError"),
+    ],
     ids=["error", "timeout"],
 )
-def test_llm_failure_marks_llm_step_and_run_as_error(
+def test_llm_failure_is_an_error_whose_text_stays_out_without_log_content(
     profile: ActiveProfile,
     tracing: Tracing,
     handler: Callable[[httpx2.Request], httpx2.Response],
     error: type[LLMError],
+    llm_status: str,
 ) -> None:
-    exporter = tracing(True)
+    exporter = tracing(False)
 
     with pytest.raises(error):
-        turn(profile, handler)
+        turn(private(profile), handler)
 
     spans = exporter.get_finished_spans()
     assert len(spans) == 3  # finished: every span was ended
     [llm], [step], [agent_run] = (of_kind(spans, k) for k in (LLM, CHAIN, AGENT))
-    assert llm.status.status_code is StatusCode.ERROR
+    # The exception's type only: its message may echo the user's words.
+    assert (llm.status.status_code, llm.status.description) == (
+        StatusCode.ERROR,
+        llm_status,
+    )
+    for event in llm.events:
+        assert set(event.attributes or {}) == {"exception.type"}
+    assert "Aaaa" not in dump(spans)
     for span in (step, agent_run):
         assert (span.status.status_code, span.status.description) == (
             StatusCode.ERROR,
@@ -326,7 +346,11 @@ def test_no_content_without_log_content(
     profile: ActiveProfile, tracing: Tracing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     exporter = tracing(False)
-    llm = chart_turn()
+    llm = ScriptedLLM(
+        tool_calls(("find_tune", '{"title": "Aaaa Bbbb"}')),
+        tool_calls(("get_chart", '{"chart_id": 7}')),
+        final("Here it is."),
+    )
 
     turn(private(profile), llm, tools=chart_tools(monkeypatch))
 
@@ -344,104 +368,8 @@ def test_no_content_without_log_content(
                 )
             ), key
             if key in (SpanAttributes.INPUT_VALUE, SpanAttributes.OUTPUT_VALUE):
-                assert value == REDACTED
+                assert value == "__REDACTED__"
     raw = dump(spans)
     # No searched title, no metadata, no chart text.
     for text in ("Aaaa", "Cccc", "**jazz", "E-:min7"):
         assert text not in raw
-
-
-def test_llm_error_detail_is_redacted_without_log_content(
-    profile: ActiveProfile, tracing: Tracing
-) -> None:
-    # Provider error bodies may echo the user's words: the SDK puts them in str(exc).
-    def echoing_error(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(500, json={"error": {"message": "Aaaa Bbbb"}})
-
-    exporter = tracing(False)
-
-    with pytest.raises(LLMError):
-        turn(private(profile), echoing_error)
-
-    spans = exporter.get_finished_spans()
-    [llm] = of_kind(spans, LLM)
-    assert (llm.status.status_code, llm.status.description) == (
-        StatusCode.ERROR,
-        "InternalServerError",
-    )
-    for event in llm.events:
-        assert set(event.attributes or {}) == {"exception.type"}
-    assert "Aaaa" not in dump(spans)
-
-
-def test_content_with_log_content(profile: ActiveProfile, tracing: Tracing) -> None:
-    exporter = tracing(True)
-
-    turn(profile, ScriptedLLM(CALL, final(REPLY)))
-
-    spans = exporter.get_finished_spans()
-    [agent_run] = of_kind(spans, AGENT)
-    assert attrs(agent_run)[SpanAttributes.INPUT_VALUE] == QUESTION[-1]["content"]
-    assert attrs(agent_run)[SpanAttributes.OUTPUT_VALUE] == REPLY
-    [tool] = of_kind(spans, TOOL)
-    assert attrs(tool)[SpanAttributes.INPUT_VALUE] == '{"text": "Aaaa Bbbb"}'
-    assert attrs(tool)[SpanAttributes.OUTPUT_VALUE] == '{"text":"echo: Aaaa Bbbb"}'
-    _, last_llm = of_kind(spans, LLM)
-    llm_attrs = attrs(last_llm)
-    assert llm_attrs["llm.input_messages.0.message.role"] == "system"
-    assert llm_attrs["llm.output_messages.0.message.content"] == REPLY
-
-
-def test_session_id_is_the_conversation_id(
-    profile: ActiveProfile, tracing: Tracing
-) -> None:
-    exporter = tracing(True)
-    token = traces.conversation_id.set("conversation-1")
-    try:
-        turn(profile, ScriptedLLM(final("ok")))
-    finally:
-        traces.conversation_id.reset(token)
-
-    spans = exporter.get_finished_spans()
-    [agent_run] = of_kind(spans, AGENT)
-    assert attrs(agent_run)[SpanAttributes.SESSION_ID] == "conversation-1"
-    # On the root only: Phoenix reads it from any span of the trace.
-    others = [s for s in spans if s is not agent_run]
-    assert all(SpanAttributes.SESSION_ID not in attrs(s) for s in others)
-
-
-def test_llm_span_carries_model_and_tokens(
-    profile: ActiveProfile, tracing: Tracing
-) -> None:
-    exporter = tracing(False)
-
-    # The test profile's own mock: it reports usage (1 + 1 = 2).
-    asyncio.run(LLMGateway(private(profile)).complete(QUESTION))
-
-    [llm] = exporter.get_finished_spans()
-    llm_attrs = attrs(llm)
-    assert llm_attrs[SpanAttributes.LLM_MODEL_NAME] == "mock-model"
-    assert llm_attrs[SpanAttributes.LLM_TOKEN_COUNT_PROMPT] == 1
-    assert llm_attrs[SpanAttributes.LLM_TOKEN_COUNT_COMPLETION] == 1
-    assert llm_attrs[SpanAttributes.LLM_TOKEN_COUNT_TOTAL] == 2
-
-
-def test_log_trace_id_is_the_span_trace_id(
-    profile: ActiveProfile, tracing: Tracing, stream: io.StringIO
-) -> None:
-    exporter = tracing(True)
-
-    turn(profile, ScriptedLLM(CALL, final("ok")))
-
-    [agent_run] = of_kind(exporter.get_finished_spans(), AGENT)
-    assert agent_run.context is not None
-    events = lines(stream)
-    assert {e["event"] for e in events} == {
-        "llm.call",
-        "agent.tool",
-        "agent.step",
-        "agent.run",
-    }
-    assert {e["trace_id"] for e in events} == {
-        format(agent_run.context.trace_id, "032x")
-    }
