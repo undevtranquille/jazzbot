@@ -62,7 +62,7 @@ services:
     environment:
       DB_HOST: db
       JAZZBOT_LLM_PROFILE: dev
-      # Not a secret. Unset elsewhere (tests, CI, prod): tracing off, no network.
+      # Not a secret; unset elsewhere: tracing off.
       OTLP_TRACES_ENDPOINT: http://phoenix:6006/v1/traces
     secrets:
       - db_password
@@ -114,7 +114,6 @@ services:
     # ownership into the empty volume. A new sub-path would be owned by root.
     volumes:
       - phoenix-data:/home/nonroot
-    # Loopback only. 4317 (OTLP/gRPC) is not published: the api sends over HTTP.
     ports:
       - "127.0.0.1:6006:6006"
     cap_drop:

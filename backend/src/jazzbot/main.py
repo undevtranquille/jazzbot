@@ -32,15 +32,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # A missing profile, key or prompt still stops startup; the engine is
         # disposed on the way out.
         profile = load_profile(LLMSettings())
-        # Before the first LLM call: the instrumentation patches the SDK. Spans carry
-        # content only if the profile's logs do.
+        # Before the first LLM call: the instrumentation patches the SDK.
         provider = telemetry.from_settings(settings, log_content=profile.log_content)
         tools = [build_find_tune(engine), build_get_chart(engine)]
         app.state.agent = Agent(LLMGateway(profile), tools)
         app.state.conversations = Conversations()
         yield
     finally:
-        # Bounded by the export timeout: a stopped collector never blocks shutdown.
         telemetry.stop(provider)
         await engine.dispose()
 

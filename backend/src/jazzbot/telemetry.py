@@ -21,10 +21,8 @@ from opentelemetry.trace import NoOpTracer, Status, Tracer
 
 from jazzbot.config import Settings
 
-# Seconds per export, retries included: bounds the wait when the collector is down,
-# at shutdown too.
+# Seconds per export, retries included: bounds the wait on a stopped collector.
 EXPORT_TIMEOUT = 2.0
-# Our spans' tracer: their status descriptions are safe by construction.
 TRACER_NAME = "jazzbot"
 
 _tracer: Tracer = NoOpTracer()
@@ -38,7 +36,8 @@ def tracer() -> Tracer:
 def start(
     exporter: SpanExporter, *, project: str, log_content: bool, batch: bool = True
 ) -> TracerProvider:
-    """Send the agent's spans and the instrumented LLM calls to `exporter`."""
+    """Send the agent's spans and the instrumented LLM calls to `exporter`; batch
+    exports off the request path, batch=False exports at once (tests)."""
     global _tracer
     # Resource(), not Resource.create(): no OTEL_* variable may change the config.
     provider = TracerProvider(
@@ -46,11 +45,9 @@ def start(
     )
     if not log_content:
         exporter = _Redacting(exporter)
-    # Batch: export runs in a background thread, never in a request. Simple: tests.
     processor = BatchSpanProcessor(exporter) if batch else SimpleSpanProcessor(exporter)
     provider.add_span_processor(processor)
-    # The provider is passed, never set globally: a global one can be set only once
-    # per process, and nothing else should pick it up.
+    # Passed, never set globally: a global provider can be set only once per process.
     # hide_*: no message text, tool argument or reply in the LLM span (GDPR, as logs).
     OpenAIInstrumentor().instrument(
         tracer_provider=provider,
@@ -71,7 +68,7 @@ def from_settings(settings: Settings, *, log_content: bool) -> TracerProvider | 
 
 
 def stop(provider: TracerProvider | None) -> None:
-    """Flush what is pending, then stop. A no-op when tracing was off."""
+    """Flush what is pending, then stop; bounded by EXPORT_TIMEOUT. No-op when off."""
     global _tracer
     if provider is None:
         return
@@ -85,34 +82,26 @@ class _Redacting(SpanExporter):
     """Keeps only the exception type in the instrumentation's events and status.
 
     The OpenAI instrumentation records the exception and writes "Type: message" in
-    the status; TraceConfig does not mask those, and the message can echo user text
-    (a provider's error body). Our own spans pass unchanged: their descriptions are
-    a type or a tool's error_message, already free of user text.
+    the status; TraceConfig masks neither, and the message can echo user text (a
+    provider's error body). Our spans pass unchanged: their status is a type or a
+    tool's error_message, already free of user text.
     """
 
     def __init__(self, exporter: SpanExporter) -> None:
         self._exporter = exporter
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        return self._exporter.export(
-            [span if _is_ours(span) else _redact(span) for span in spans]
-        )
+        return self._exporter.export([_redact(span) for span in spans])
 
     def shutdown(self) -> None:
         self._exporter.shutdown()
 
-    def force_flush(self, timeout_millis: int = 30000) -> bool:
-        return self._exporter.force_flush(timeout_millis)
-
-
-def _is_ours(span: ReadableSpan) -> bool:
-    scope = span.instrumentation_scope
-    return scope is not None and scope.name == TRACER_NAME
-
 
 def _redact(span: ReadableSpan) -> ReadableSpan:
-    # Relies on ReadableSpan's constructor (not a stable API): guarded by
-    # test_llm_error_detail_is_redacted_without_log_content.
+    scope = span.instrumentation_scope
+    if scope is not None and scope.name == TRACER_NAME:
+        return span
+    # ReadableSpan's constructor is not a stable API: a test guards this copy.
     description = span.status.description
     return ReadableSpan(
         name=span.name,

@@ -20,11 +20,9 @@ class Settings(BaseSettings):
     # The commit this build comes from, shown by /ready. Public, so a plain setting:
     # make exports it, the image gets it as a build arg; elsewhere it stays "unknown".
     git_sha: str = "unknown"
-    # OTLP/HTTP traces endpoint (Phoenix in the dev stack). Not a secret. Unset (tests,
-    # CI, prod): no tracer provider, no instrumentation, no network.
+    # OTLP/HTTP endpoint of Phoenix, not a secret; unset (tests, CI, prod): tracing off.
     otlp_traces_endpoint: AnyHttpUrl | None = None
-    # The Phoenix project the spans land in; eval will use its own.
-    trace_project: str = "dev"
+    trace_project: str = "dev"  # the Phoenix project the spans land in
 
     @property
     def database_url(self) -> URL:

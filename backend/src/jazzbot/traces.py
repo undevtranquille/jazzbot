@@ -31,10 +31,6 @@ class JsonFormatter(logging.Formatter):
             "run_id": getattr(record, "run_id", None),
             "step": getattr(record, "step", None),
         }
-        # Only while a span is active: with tracing off, lines are unchanged.
-        trace_id = getattr(record, "trace_id", None)
-        if trace_id is not None:
-            envelope["trace_id"] = trace_id
         fields: dict[str, Any] = getattr(record, "fields", {})
         # default=str: a non-JSON value degrades to text instead of losing the event.
         return json.dumps(envelope | fields, default=str)
@@ -57,8 +53,11 @@ def emit(event: str, level: int = logging.INFO, /, **fields: Any) -> None:
     # `fields` and is rejected below instead of silently becoming the level.
     if clash := fields.keys() & _ENVELOPE:
         raise ValueError(f"fields reuse envelope names: {sorted(clash)}")
-    # Links the line to its trace in Phoenix; a no-op tracer gives an invalid context.
+    # Links the line to its Phoenix trace; first of the fields, so right after the
+    # envelope. No active span (tracing off): no key.
     span_context = trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        fields = {"trace_id": trace.format_trace_id(span_context.trace_id), **fields}
     _logger.log(
         level,
         event,
@@ -66,9 +65,6 @@ def emit(event: str, level: int = logging.INFO, /, **fields: Any) -> None:
             "conversation_id": conversation_id.get(),
             "run_id": run_id.get(),
             "step": step.get(),
-            "trace_id": (
-                format(span_context.trace_id, "032x") if span_context.is_valid else None
-            ),
             "fields": fields,
         },
     )
