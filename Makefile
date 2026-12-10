@@ -56,19 +56,22 @@ build: ## Build the frontend bundle into frontend/dist
 
 # Check the secret files first: compose would mount a missing one as an empty
 # root-owned directory. Then one step per service, so each failure is clear: the
-# database (healthy), the migration (one-shot, output shown here), the API (healthy).
+# database (healthy), Phoenix (not waited for: the API does not need it), the
+# migration (one-shot, output shown here), the API (healthy).
 # Explicit steps rather than one `up --wait`: Compose versions differ on whether an
 # exited one-shot service counts as a --wait failure. --no-deps: migrate already ran.
 up: ## Build, migrate and start the local stack (host only), wait until healthy
 	@for f in db_password llm_api_key; do test -f "$$JAZZBOT_SECRETS_DIR/$$f" || { echo "missing $$JAZZBOT_SECRETS_DIR/$$f: set JAZZBOT_SECRETS_DIR to a directory holding the files db_password and llm_api_key" >&2; exit 1; }; done
 	docker compose build api
 	docker compose up --detach --wait db
+	docker compose --profile dev up --detach phoenix
 	docker compose run --rm migrate || { echo "make up: the migration failed (see the output above); the API was not started" >&2; exit 1; }
 	docker compose up --detach --wait --no-deps api
 
 # No --volumes: deleting the database data stays an explicit, manual choice.
-down: ## Stop the local stack (keeps the database volume)
-	docker compose down
+# --profile dev: without it, compose would leave phoenix running.
+down: ## Stop the local stack (keeps the database and traces volumes)
+	docker compose --profile dev down
 
 smoke: ## Check /ready and the jazz_sheet table, then two /v1/chat turns against the real LLM (running stack)
 	sh scripts/smoke.sh

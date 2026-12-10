@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 from llm_doubles import lines
+from opentelemetry.sdk.trace import TracerProvider
 
 from jazzbot import traces
 
@@ -62,6 +63,18 @@ def test_level_is_passed_through(stream: io.StringIO) -> None:
     assert line["level"] == "WARNING"
 
 
+def test_trace_id_only_while_a_span_is_active(stream: io.StringIO) -> None:
+    provider = TracerProvider()  # local: the global one stays untouched, as in the app
+    traces.emit("llm.call")
+    with provider.get_tracer("test").start_as_current_span("span") as span:
+        traces.emit("llm.call")
+
+    outside, inside = lines(stream)
+    assert "trace_id" not in outside
+    assert list(inside)[5:7] == ["step", "trace_id"]  # right after the envelope
+    assert inside["trace_id"] == format(span.get_span_context().trace_id, "032x")
+
+
 def test_configure_twice_does_not_duplicate_lines(stream: io.StringIO) -> None:
     # configure() runs once at startup, but tests call it repeatedly: it must
     # replace its handler, not stack a second one.
@@ -72,7 +85,7 @@ def test_configure_twice_does_not_duplicate_lines(stream: io.StringIO) -> None:
     assert len(lines(stream)) == 1
 
 
-@pytest.mark.parametrize("name", ["ts", "level", "event", "run_id", "step"])
+@pytest.mark.parametrize("name", ["ts", "level", "event", "run_id", "step", "trace_id"])
 def test_field_reusing_an_envelope_name_is_rejected(name: str) -> None:
     # A field must never silently overwrite the envelope (a wrong run_id would
     # attach the event to another run).

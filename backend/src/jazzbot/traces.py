@@ -7,13 +7,15 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any, TextIO
 
+from opentelemetry import trace
+
 # Contextvars, not arguments: each asyncio task sees its own conversation, run and step.
 conversation_id: ContextVar[str | None] = ContextVar("conversation_id", default=None)
 run_id: ContextVar[str | None] = ContextVar("run_id", default=None)
 step: ContextVar[int | None] = ContextVar("step", default=None)
 
 # conversation_id is left out: an event may name another conversation (an eviction).
-_ENVELOPE = ("ts", "level", "event", "run_id", "step")
+_ENVELOPE = ("ts", "level", "event", "run_id", "step", "trace_id")
 
 _logger = logging.getLogger("jazzbot.trace")
 
@@ -51,6 +53,11 @@ def emit(event: str, level: int = logging.INFO, /, **fields: Any) -> None:
     # `fields` and is rejected below instead of silently becoming the level.
     if clash := fields.keys() & _ENVELOPE:
         raise ValueError(f"fields reuse envelope names: {sorted(clash)}")
+    # Links the line to its Phoenix trace; first of the fields, so right after the
+    # envelope. No active span (tracing off): no key.
+    span_context = trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        fields = {"trace_id": trace.format_trace_id(span_context.trace_id), **fields}
     _logger.log(
         level,
         event,

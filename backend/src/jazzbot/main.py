@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 
-from jazzbot import traces
+from jazzbot import telemetry, traces
 from jazzbot.agent.agent import Agent
 from jazzbot.agent.tools.find_tune import build_find_tune
 from jazzbot.agent.tools.get_chart import build_get_chart
@@ -27,14 +27,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine_from_settings(settings)
     app.state.settings = settings
     app.state.engine = engine
+    provider = None
     try:
         # A missing profile, key or prompt still stops startup; the engine is
         # disposed on the way out.
+        profile = load_profile(LLMSettings())
+        # Before the first LLM call: the instrumentation patches the SDK.
+        provider = telemetry.from_settings(settings, log_content=profile.log_content)
         tools = [build_find_tune(engine), build_get_chart(engine)]
-        app.state.agent = Agent(LLMGateway(load_profile(LLMSettings())), tools)
+        app.state.agent = Agent(LLMGateway(profile), tools)
         app.state.conversations = Conversations()
         yield
     finally:
+        telemetry.stop(provider)
         await engine.dispose()
 
 

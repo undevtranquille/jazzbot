@@ -1,6 +1,6 @@
 """Application settings, read from the environment and from secret files."""
 
-from pydantic import SecretStr
+from pydantic import AnyHttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     # The commit this build comes from, shown by /ready. Public, so a plain setting:
     # make exports it, the image gets it as a build arg; elsewhere it stays "unknown".
     git_sha: str = "unknown"
+    # OTLP/HTTP endpoint of Phoenix, not a secret; unset (tests, CI, prod): tracing off.
+    otlp_traces_endpoint: AnyHttpUrl | None = None
+    trace_project: str = "dev"  # the Phoenix project the spans land in
 
     @property
     def database_url(self) -> URL:
