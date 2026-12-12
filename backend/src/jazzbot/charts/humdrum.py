@@ -22,8 +22,9 @@ Lines
 - File: UTF-8, LF line ends, final blank lines. Refused: a blank line anywhere else.
 - Reference "!!!KEY: value", outside the spine, any key: exactly one OTL (title), at
   least one COM or COM1, COM2... (composers), at most one ODT (year, four digits,
-  1800-2100). Refused: no colon, not exactly one space after it, a tab, blanks around
-  the value, a reference inside the spine.
+  1800-2100); parse(text, metadata=False) waives OTL and COM, for a chart that is not
+  stored. Refused: no colon, not exactly one space after it, a tab, blanks around the
+  value, a reference inside the spine.
 - Comment "!!text", anywhere. Refused: a local comment "!text".
 - Spine: "**jazz" alone, one column, closed by "*-"; after "*-", only references and
   comments. Refused: a tab, a second spine, data after "*-".
@@ -492,7 +493,7 @@ class _Reader:
             fermata=fermata,
         )
 
-    def chart(self, last_line: int) -> Chart:
+    def chart(self, last_line: int, metadata: bool) -> Chart:
         if self.spine_line is None:
             raise HumdrumError(last_line, "missing **jazz")
         if self.end_line is None:
@@ -502,15 +503,15 @@ class _Reader:
             raise HumdrumError(header, "no chord")
 
         titles = self.references.get("OTL", [])
-        if not titles:
+        if metadata and not titles:
             raise HumdrumError(header, "missing title (!!!OTL)")
         if len(titles) > 1:
             raise HumdrumError(titles[1][0], "more than one title (!!!OTL)")
-        if not self.composers:
+        if metadata and not self.composers:
             raise HumdrumError(header, "missing composer (!!!COM)")
 
         return Chart(
-            title=titles[0][1],
+            title=titles[0][1] if titles else "",
             composers=[composer for _, composer in self.composers],
             year=self.year(),
             tonality=self.tonality,
@@ -566,8 +567,11 @@ class _Reader:
         return int(value)
 
 
-def parse(text: str) -> Chart:
-    """Read one **jazz file; raise HumdrumError on anything outside the notation."""
+def parse(text: str, *, metadata: bool = True) -> Chart:
+    """Read one **jazz file; raise HumdrumError on anything outside the notation.
+
+    metadata=False: a title and composers are not required (a chart a user gives).
+    """
     # split, not splitlines: only "\n" ends a line, any other control character is data.
     lines = text.split("\n")
     while lines and lines[-1] == "":
@@ -575,7 +579,7 @@ def parse(text: str) -> Chart:
     reader = _Reader()
     for number, line in enumerate(lines, start=1):
         reader.read(number, line)
-    return reader.chart(last_line=len(lines))
+    return reader.chart(last_line=len(lines), metadata=metadata)
 
 
 def strip_extras(text: str) -> str:
