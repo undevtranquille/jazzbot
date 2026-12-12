@@ -74,8 +74,8 @@ down: ## Stop the local stack (keeps the database and traces volumes)
 	docker compose --profile dev down
 
 # Host only: runs the script in the dev container; needs make up and make run-web.
-eval: ## Send the eval CSV's questions to the real LLM via make run-web (host; asks y/N)
-	docker exec -it -u vscode -w /workspaces/jazzbot jazzbot-dev /usr/local/bin/python3 scripts/eval.py
+eval: ## Send a CSV's questions (DATASET, default .data/eval/questions.csv) to the real LLM via make run-web (host; asks y/N)
+	docker exec -it -u vscode -w /workspaces/jazzbot jazzbot-dev /usr/local/bin/python3 scripts/eval.py $(if $(DATASET),"$(DATASET)")
 
 smoke: ## Check /ready and the jazz_sheet table, then two /v1/chat turns against the real LLM (running stack)
 	sh scripts/smoke.sh

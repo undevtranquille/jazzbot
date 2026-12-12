@@ -4,6 +4,8 @@ Runs in the dev container (started from the host by `make eval`), against the we
 Vite proxy, which `make run-web` with API_PROXY_TARGET points at the local stack's API
 and its real LLM. Standard library only. No output file: each turn is traced in Phoenix.
 The limits are constants, on purpose: no flag or variable can raise them.
+
+    python3 scripts/eval.py [CSV]    # CSV relative to the repository root
 """
 
 import csv
@@ -15,8 +17,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+# Relative CSV paths resolve here, not against the working directory.
+REPO_ROOT = Path(__file__).resolve().parent.parent
 # A CSV, one question per row in INPUT_COLUMN; other columns are ignored.
-DATASET = Path(".data/eval/questions.csv")
+DEFAULT_DATASET = ".data/eval/questions.csv"
 # The name Phoenix's dataset CSV export gives the question column.
 INPUT_COLUMN = "input.input"
 MAX_REQUESTS = 60  # chat requests per run: more questions than this refuses the run
@@ -49,18 +53,23 @@ def read_questions(path: Path) -> list[str]:
 
 
 def main() -> int:
-    if not DATASET.is_file():
-        sys.exit(f"make eval: {DATASET} not found (DATASET in {__file__})")
-    questions = read_questions(DATASET)
+    if len(sys.argv) > 2:
+        sys.exit("usage: eval.py [CSV]")
+    name = sys.argv[1] if len(sys.argv) == 2 else DEFAULT_DATASET
+    # An absolute path stays as given: joining it to REPO_ROOT returns it unchanged.
+    dataset = REPO_ROOT / name
+    if not dataset.is_file():
+        sys.exit(f"make eval: {name} not found")
+    questions = read_questions(dataset)
     if not questions:
-        sys.exit(f"make eval: {DATASET} has no question")
+        sys.exit(f"make eval: {name} has no question")
     if len(questions) > MAX_REQUESTS:
         sys.exit(
             f"make eval: {len(questions)} questions > MAX_REQUESTS ({MAX_REQUESTS})"
         )
 
     minutes = (len(questions) - 1) / RATE_PER_MIN
-    print(f"{len(questions)} questions from {DATASET}: {len(questions)} chat requests,")
+    print(f"{len(questions)} questions from {name}: {len(questions)} chat requests,")
     print(f"each up to 5 LLM calls; at least {minutes:.1f} min at {RATE_PER_MIN}/min.")
     try:
         confirmed = input("Run? [y/N] ").strip().lower() == "y"
