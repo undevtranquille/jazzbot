@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 (2026-12-12)
+
+### Features
+
+- agent: trace each turn with OpenTelemetry, shown in Phoenix (#22)
+- add make eval, send a CSV of questions to the real LLM (#23)
+
+### Bug fixes
+
+- agent: look up any named piece and answer all music questions (#24)
+
 ## 0.3.0 (2026-12-09)
 
 ### Features
