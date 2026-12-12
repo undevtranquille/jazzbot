@@ -7,7 +7,7 @@
 export GIT_SHA ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 export VITE_GIT_SHA = $(GIT_SHA)
 
-.PHONY: help install run run-web migrate fmt lint test test-integration check build up down smoke load load-dry release-dry release tag
+.PHONY: help install run run-web migrate fmt lint test test-integration check build up down smoke eval load load-dry release-dry release tag
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -72,6 +72,10 @@ up: ## Build, migrate and start the local stack (host only), wait until healthy
 # --profile dev: without it, compose would leave phoenix running.
 down: ## Stop the local stack (keeps the database and traces volumes)
 	docker compose --profile dev down
+
+# Host only: runs the script in the dev container; needs make up and make run-web.
+eval: ## Send a CSV's questions (DATASET, default .data/eval/questions.csv) to the real LLM via make run-web (host; asks y/N)
+	docker exec -it -u vscode -w /workspaces/jazzbot jazzbot-dev /usr/local/bin/python3 scripts/eval.py $(if $(DATASET),"$(DATASET)")
 
 smoke: ## Check /ready and the jazz_sheet table, then two /v1/chat turns against the real LLM (running stack)
 	sh scripts/smoke.sh
