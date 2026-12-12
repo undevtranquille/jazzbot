@@ -26,9 +26,9 @@ from jazzbot.llm.gateway import LLMError, LLMGateway, Message, ToolCall
 MAX_STEPS = 5
 # Relative to the working directory: /app in the image, backend/ in tests.
 SYSTEM_PROMPT = Path("prompts/system.md")
-# By outcome, not by error_type: invalid_args has one (ValidationError) yet is only a
-# WARNING, since the model may correct its arguments; ERROR: the tool failed or was
-# cancelled.
+# By outcome, not by error_type: invalid_args has one (ValidationError or ToolRefusal)
+# yet is only a WARNING, since the model may correct its arguments; ERROR: the tool
+# failed or was cancelled.
 _TOOL_LEVELS: dict[Outcome, int] = {
     "ok": logging.INFO,
     "unknown": logging.INFO,

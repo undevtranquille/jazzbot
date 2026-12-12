@@ -23,6 +23,7 @@ from jazzbot.agent.agent import Agent
 from jazzbot.agent.tools.contract import ToolRun, call_tool
 from jazzbot.agent.tools.find_tune import build_find_tune
 from jazzbot.agent.tools.get_chart import build_get_chart
+from jazzbot.agent.tools.transpose_chart import build_transpose_chart
 from jazzbot.api.auth import create_token
 from jazzbot.charts.models import JazzSheet
 from jazzbot.config import Settings
@@ -116,6 +117,29 @@ def test_not_found(engine: Engine, chart_id: int) -> None:
         "status": "not_found",
         "chart_id": chart_id,
     }
+
+
+def test_transpose_chart_reads_the_stored_chart(engine: Engine) -> None:
+    """transpose_chart loads the row through get_chart's query, then transposes it."""
+
+    async def run() -> ToolRun:
+        async_engine = create_engine_from_settings(Settings())
+        try:
+            arguments = {"chart_id": 1, "source_key": "Ebm", "target_key": "Em"}
+            return await call_tool(
+                build_transpose_chart(async_engine), json.dumps(arguments)
+            )
+        finally:
+            await async_engine.dispose()
+
+    tool_run = asyncio.run(run())
+
+    assert not tool_run.result.is_error
+    body = json.loads(tool_run.result.content)
+    assert {k: body[k] for k in body if k != "humdrum"} == {
+        k: v for k, v in FOUND.items() if k != "humdrum"
+    } | {"tonality": "Em"}
+    assert "*e:" in body["humdrum"].split("\n")
 
 
 def chat(profile: ActiveProfile, llm: ScriptedLLM) -> dict[str, Any]:

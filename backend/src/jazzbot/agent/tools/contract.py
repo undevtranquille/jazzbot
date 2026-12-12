@@ -1,6 +1,7 @@
 """Tool contract, shaped like MCP's: a validated input, a JSON output, a text result."""
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -22,6 +23,18 @@ class Tool:
     output_model: type[BaseModel]
     # Gets the validated input, returns the output: knows nothing of the LLM.
     fn: Callable[[Any], Awaitable[BaseModel]]
+
+
+class ToolRefusal(Exception):
+    """Raised by a tool for a call it refuses for a stated cause the model can fix.
+
+    `reason` is a short stable code; `message` tells the model what to do next.
+    """
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.message = message
 
 
 @dataclass(frozen=True)
@@ -109,6 +122,14 @@ async def call_tool(tool: Tool, arguments: str) -> ToolRun:
             raise TypeError(
                 f"returned {type(output).__name__}, not {tool.output_model.__name__}"
             )
+    except ToolRefusal as exc:
+        content = json.dumps(
+            {"status": "invalid_args", "reason": exc.reason, "message": exc.message}
+        )
+        # The trace gets the code only: the message may repeat an argument value.
+        return ToolRun(
+            ToolResult(content, is_error=True), "invalid_args", exc, exc.reason
+        )
     # Exception only: CancelledError is a BaseException, so a cancelled request
     # still stops instead of becoming a tool error.
     except Exception as exc:  # noqa: BLE001

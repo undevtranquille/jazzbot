@@ -59,23 +59,28 @@ class ChartNotFound(GetChartOut):
     status: Literal["not_found"] = "not_found"
 
 
+async def load_chart(engine: AsyncEngine, chart_id: int) -> GetChartOut:
+    """The stored chart `chart_id`, as get_chart returns it (transpose_chart too)."""
+    async with engine.connect() as conn:
+        sheet = await get_sheet(conn, chart_id)
+    if sheet is None:
+        return ChartNotFound(chart_id=chart_id)
+    return ChartFound(
+        chart_id=sheet.id,
+        title=sheet.title,
+        composers=sheet.composers,
+        year=sheet.year,
+        tonality=sheet.tonality,
+        time_signature=sheet.time_signature,
+        source=sheet.source,
+        license=sheet.license,
+        humdrum=strip_extras(sheet.humdrum),
+    )
+
+
 def build_get_chart(engine: AsyncEngine) -> Tool:
     async def get_chart(args: GetChartIn) -> GetChartOut:
-        async with engine.connect() as conn:
-            sheet = await get_sheet(conn, args.chart_id)
-        if sheet is None:
-            return ChartNotFound(chart_id=args.chart_id)
-        return ChartFound(
-            chart_id=sheet.id,
-            title=sheet.title,
-            composers=sheet.composers,
-            year=sheet.year,
-            tonality=sheet.tonality,
-            time_signature=sheet.time_signature,
-            source=sheet.source,
-            license=sheet.license,
-            humdrum=strip_extras(sheet.humdrum),
-        )
+        return await load_chart(engine, args.chart_id)
 
     return Tool(
         name="get_chart",
