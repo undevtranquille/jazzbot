@@ -73,10 +73,7 @@ up: ## Build, migrate and start the local stack (host only), wait until healthy
 down: ## Stop the local stack (keeps the database and traces volumes)
 	docker compose --profile dev down
 
-# From the host: runs scripts/eval.py in the dev container (container_name jazzbot-dev),
-# with the image's Python, not backend/.venv: the script is standard library only. It
-# talks to the web chat's proxy, so `make up` and `make run-web` with API_PROXY_TARGET
-# must be running. -it: the script asks y/N before any request.
+# Host only: runs the script in the dev container; needs make up and make run-web.
 eval: ## Send the eval CSV's questions to the real LLM via make run-web (host; asks y/N)
 	docker exec -it -u vscode -w /workspaces/jazzbot jazzbot-dev /usr/local/bin/python3 scripts/eval.py
 
