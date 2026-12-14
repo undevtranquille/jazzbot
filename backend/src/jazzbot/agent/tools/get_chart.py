@@ -15,7 +15,8 @@ DESCRIPTION = (
     ' status "not_found": no chart has this id; call find_tune with the tune title to'
     ' get a valid id. status "found": take chords only from the humdrum field. Quote'
     " chords as written; never invent, correct or simplify one. Credit its source and"
-    " license when you show the chart."
+    " license when you show the chart. tonality: the chart's key (Eb, F#m); pass it"
+    " as transpose_chart's source_key."
     ' Reading **jazz: one item per line. "=" ends a bar, "==" the last one; bars are'
     " numbered from 1 in written (file) order, not in played order; *>[...] gives the"
     " played order. A chord is a duration then a chord: 1 whole, 2 half, 4 quarter,"

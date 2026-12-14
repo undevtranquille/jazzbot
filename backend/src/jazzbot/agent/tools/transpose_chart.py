@@ -20,7 +20,8 @@ MAX_HUMDRUM_CHARS = 20_000  # a lead sheet is a few hundred short lines
 DESCRIPTION = (
     "Write a chord chart in another key. Call it only when the user wants a chart in"
     " another key, with exactly one of: chart_id (a stored chart, after get_chart) or"
-    " humdrum (a chart the user gave, as **jazz; no title needed). source_key: the"
+    " humdrum (a chart the user gave, written as **jazz as get_chart's description"
+    " explains; no title needed). source_key: the"
     " chart's key, as get_chart's tonality; target_key: same mode. Keys: C, Eb, F#;"
     " m for minor (Bbm). Never call it to find a tune or a key; never transpose chords"
     ' yourself. status "found": get_chart\'s fields, in target_key. "not_found": as'
