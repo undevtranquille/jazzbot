@@ -9,6 +9,7 @@ from jazzbot import telemetry, traces
 from jazzbot.agent.agent import Agent
 from jazzbot.agent.tools.find_tune import build_find_tune
 from jazzbot.agent.tools.get_chart import build_get_chart
+from jazzbot.agent.tools.transpose_chart import build_transpose_chart
 from jazzbot.api import auth, chat, health
 from jazzbot.api.conversations import Conversations
 from jazzbot.config import Settings
@@ -34,7 +35,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         profile = load_profile(LLMSettings())
         # Before the first LLM call: the instrumentation patches the SDK.
         provider = telemetry.from_settings(settings, log_content=profile.log_content)
-        tools = [build_find_tune(engine), build_get_chart(engine)]
+        tools = [
+            build_find_tune(engine),
+            build_get_chart(engine),
+            build_transpose_chart(engine),
+        ]
         app.state.agent = Agent(LLMGateway(profile), tools)
         app.state.conversations = Conversations()
         yield

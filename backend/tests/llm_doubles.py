@@ -27,7 +27,7 @@ def tool_calls(*calls: tuple[str, str]) -> dict[str, Any]:
 
 
 def tool_call(name: str) -> dict[str, Any]:
-    return tool_calls((name, '{"text": "Blue in Green"}'))
+    return tool_calls((name, '{"text": "Invented Tune"}'))
 
 
 def final(text: str) -> dict[str, Any]:

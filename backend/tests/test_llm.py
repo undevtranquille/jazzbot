@@ -39,7 +39,7 @@ def test_no_content_when_log_content_is_false(
     [line] = lines(stream)
     assert {"messages", "response", "tool_arguments"}.isdisjoint(line)
     assert "Kind of Blue" not in raw  # the question
-    assert "Blue in Green" not in raw  # the tool's arguments
+    assert "Invented Tune" not in raw  # the tool's arguments
     assert line["tool_calls"] == ["search_album"]  # names stay: not content
 
 

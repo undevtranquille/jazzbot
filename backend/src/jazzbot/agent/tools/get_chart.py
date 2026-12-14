@@ -15,7 +15,8 @@ DESCRIPTION = (
     ' status "not_found": no chart has this id; call find_tune with the tune title to'
     ' get a valid id. status "found": take chords only from the humdrum field. Quote'
     " chords as written; never invent, correct or simplify one. Credit its source and"
-    " license when you show the chart."
+    " license when you show the chart. tonality: the chart's key (Eb, F#m); pass it"
+    " as transpose_chart's source_key."
     ' Reading **jazz: one item per line. "=" ends a bar, "==" the last one; bars are'
     " numbered from 1 in written (file) order, not in played order; *>[...] gives the"
     " played order. A chord is a duration then a chord: 1 whole, 2 half, 4 quarter,"
@@ -59,28 +60,33 @@ class ChartNotFound(GetChartOut):
     status: Literal["not_found"] = "not_found"
 
 
+async def load_chart(engine: AsyncEngine, chart_id: int) -> GetChartOut:
+    """The stored chart `chart_id`, as get_chart returns it (transpose_chart too)."""
+    async with engine.connect() as conn:
+        sheet = await get_sheet(conn, chart_id)
+    if sheet is None:
+        return ChartNotFound(chart_id=chart_id)
+    return ChartFound(
+        chart_id=sheet.id,
+        title=sheet.title,
+        composers=sheet.composers,
+        year=sheet.year,
+        tonality=sheet.tonality,
+        time_signature=sheet.time_signature,
+        source=sheet.source,
+        license=sheet.license,
+        humdrum=strip_extras(sheet.humdrum),
+    )
+
+
 def build_get_chart(engine: AsyncEngine) -> Tool:
     async def get_chart(args: GetChartIn) -> GetChartOut:
-        async with engine.connect() as conn:
-            sheet = await get_sheet(conn, args.chart_id)
-        if sheet is None:
-            return ChartNotFound(chart_id=args.chart_id)
-        return ChartFound(
-            chart_id=sheet.id,
-            title=sheet.title,
-            composers=sheet.composers,
-            year=sheet.year,
-            tonality=sheet.tonality,
-            time_signature=sheet.time_signature,
-            source=sheet.source,
-            license=sheet.license,
-            humdrum=strip_extras(sheet.humdrum),
-        )
+        return await load_chart(engine, args.chart_id)
 
     return Tool(
         name="get_chart",
         description=DESCRIPTION,
         input_model=GetChartIn,
-        output_model=GetChartOut,
+        output_models=(GetChartOut,),
         fn=get_chart,
     )
