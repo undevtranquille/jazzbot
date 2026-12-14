@@ -86,6 +86,6 @@ def build_get_chart(engine: AsyncEngine) -> Tool:
         name="get_chart",
         description=DESCRIPTION,
         input_model=GetChartIn,
-        output_model=GetChartOut,
+        output_models=(GetChartOut,),
         fn=get_chart,
     )

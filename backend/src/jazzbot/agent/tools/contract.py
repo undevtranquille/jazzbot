@@ -20,7 +20,8 @@ class Tool:
     name: str
     description: str
     input_model: type[BaseModel]
-    output_model: type[BaseModel]
+    # Every output the tool may return: anything else is a bug, reported as an error.
+    output_models: tuple[type[BaseModel], ...]
     # Gets the validated input, returns the output: knows nothing of the LLM.
     fn: Callable[[Any], Awaitable[BaseModel]]
 
@@ -118,10 +119,9 @@ async def call_tool(tool: Tool, arguments: str) -> ToolRun:
     try:
         async with asyncio.timeout(TOOL_TIMEOUT):
             output = await tool.fn(args)
-        if not isinstance(output, tool.output_model):
-            raise TypeError(
-                f"returned {type(output).__name__}, not {tool.output_model.__name__}"
-            )
+        if not isinstance(output, tool.output_models):
+            expected = ", ".join(m.__name__ for m in tool.output_models)
+            raise TypeError(f"returned {type(output).__name__}, not one of {expected}")
     except ToolRefusal as exc:
         content = json.dumps(
             {"status": "invalid_args", "reason": exc.reason, "message": exc.message}

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from jazzbot.agent.tools import get_chart as get_chart_module
 from jazzbot.agent.tools import transpose_chart as module
 from jazzbot.agent.tools.contract import call_tool
+from jazzbot.charts.humdrum import Chart
 from jazzbot.charts.queries import Sheet
 
 BARE = "**jazz\n*M4/4\n*C:\n1C:maj7\n=\n1G7\n==\n*-\n"
@@ -124,3 +125,18 @@ def test_refusal(
 
     assert json.loads(run.result.content) == expected
     assert run.result.is_error == (expected["status"] == "invalid_args")
+
+
+def test_unreadable_tonality_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_parse = module.parse
+
+    def odd_tonality(text: str, **kwargs: Any) -> Chart:
+        return real_parse(text, **kwargs).model_copy(update={"tonality": "??"})
+
+    monkeypatch.setattr(module, "parse", odd_tonality)
+    tool = module.build_transpose_chart(cast(AsyncEngine, StubEngine()))
+
+    run = asyncio.run(call_tool(tool, json.dumps({"humdrum": BARE, **KEYS})))
+
+    assert run.outcome == "error"
+    assert isinstance(run.error, ValueError)

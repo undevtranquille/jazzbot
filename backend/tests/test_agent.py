@@ -26,7 +26,7 @@ from jazzbot.charts.search import Row
 from jazzbot.llm.gateway import LLMError, LLMGateway
 from jazzbot.llm.profiles import ActiveProfile
 
-HISTORY = [{"role": "user", "content": "Who wrote Blue in Green?"}]
+HISTORY = [{"role": "user", "content": "Who wrote Invented Tune?"}]
 ENVELOPE = {"ts", "level", "event", "conversation_id", "run_id", "step"}
 TOOL_FIELDS = {
     "tool",
@@ -58,9 +58,17 @@ echo_tool = Tool(
     name="echo_tool",
     description="Returns its text.",
     input_model=EchoIn,
-    output_model=EchoOut,
+    output_models=(EchoOut,),
     fn=echo,
 )
+
+
+class OtherOut(BaseModel):
+    count: int
+
+
+async def other_output(args: EchoIn) -> OtherOut:
+    return OtherOut(count=1)
 
 
 async def raises(args: EchoIn) -> EchoOut:
@@ -93,11 +101,11 @@ def tool_events(stream: io.StringIO) -> list[dict[str, Any]]:
 
 
 def test_tool_call_then_final_answer(profile: ActiveProfile) -> None:
-    llm = ScriptedLLM(tool_call("echo_tool"), final("Bill Evans wrote it."))
+    llm = ScriptedLLM(tool_call("echo_tool"), final("A. Nobody wrote it."))
 
     reply = run(profile, llm)
 
-    assert reply == "Bill Evans wrote it."
+    assert reply == "A. Nobody wrote it."
     first, second = llm.requests
     assert first["messages"][0]["role"] == "system"
     assert first["messages"][1:] == HISTORY
@@ -107,7 +115,7 @@ def test_tool_call_then_final_answer(profile: ActiveProfile) -> None:
     assert second["messages"][-1] == {
         "role": "tool",
         "tool_call_id": "call-1",
-        "content": '{"text":"echo: Blue in Green"}',
+        "content": '{"text":"echo: Invented Tune"}',
     }
 
 
@@ -168,9 +176,9 @@ def test_nested_input_model_is_refused(profile: ActiveProfile) -> None:
         ('{"text": ', None),  # the parser's message holds a position: not pinned
         ("{}", "text: Field required"),
         ('{"text": ["Kind of Blue"]}', "text: Input should be a valid string"),
-        ('["Blue in Green"]', None),
+        ('["Invented Tune"]', None),
         (
-            '{"text": "Blue in Green", "year": 1959}',
+            '{"text": "Invented Tune", "year": 1999}',
             "year: Extra inputs are not permitted",  # the model needs the key
         ),
     ],
@@ -212,6 +220,15 @@ def test_tool_failure_is_reported_to_the_model(
 
     assert reply == "The lookup failed, sorry."
     assert llm.requests[1]["messages"][-1]["content"] == FAILED
+
+
+def test_a_tool_may_return_any_of_its_outputs(profile: ActiveProfile) -> None:
+    llm = ScriptedLLM(tool_call("echo_tool"), final("ok"))
+    tool = replace(echo_tool, output_models=(EchoOut, OtherOut), fn=other_output)
+
+    run(profile, llm, tools=[tool])
+
+    assert llm.requests[1]["messages"][-1]["content"] == '{"count":1}'
 
 
 def test_cancellation_is_not_caught_but_traced(
@@ -389,7 +406,7 @@ def test_agent_tool_trace_has_arguments_with_log_content(
     run(profile, ScriptedLLM(tool_call("echo_tool"), final("done")))
 
     [event] = tool_events(stream)
-    assert event["arguments"] == '{"text": "Blue in Green"}'
+    assert event["arguments"] == '{"text": "Invented Tune"}'
     assert "error_detail" not in event  # no exception, no detail
 
 
@@ -415,7 +432,7 @@ def test_error_detail_only_with_log_content(
 def test_traces_one_agent_step_per_turn_and_one_agent_run(
     profile: ActiveProfile, stream: io.StringIO
 ) -> None:
-    run(profile, ScriptedLLM(tool_call("echo_tool"), final("Bill Evans wrote it.")))
+    run(profile, ScriptedLLM(tool_call("echo_tool"), final("A. Nobody wrote it.")))
 
     events = lines(stream)
     assert [(e["event"], e["step"]) for e in events] == [

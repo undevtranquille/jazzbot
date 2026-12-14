@@ -6,7 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from jazzbot.agent.tools.contract import Tool, ToolRefusal
-from jazzbot.agent.tools.get_chart import ChartFound, load_chart
+from jazzbot.agent.tools.get_chart import (
+    ChartFound,
+    ChartNotFound,
+    GetChartOut,
+    load_chart,
+)
 from jazzbot.charts.humdrum import HumdrumError, parse
 from jazzbot.charts.transpose import Key, key_line, parse_key, transpose
 
@@ -79,7 +84,7 @@ class GivenChart(BaseModel):
 
 
 def build_transpose_chart(engine: AsyncEngine) -> Tool:
-    async def transpose_chart(args: TransposeChartIn) -> BaseModel:
+    async def transpose_chart(args: TransposeChartIn) -> GetChartOut | GivenChart:
         given = args.humdrum if args.humdrum and args.humdrum.strip() else ""
         if (args.chart_id is None) == (not given):
             raise _refuse("both_charts" if given else "missing_chart")
@@ -111,13 +116,19 @@ def build_transpose_chart(engine: AsyncEngine) -> Tool:
             raise _refuse("empty_chart")
         # Compared by pitch: F# for a chart in Gb is the same key.
         written = parse_key(chart.tonality)
-        assert written is not None  # the reader writes the contract's format
+        if written is None:
+            # The reader writes the contract's format: this is a bug, not a refusal.
+            # An explicit raise, not an assert: python -O would strip an assert.
+            raise ValueError("chart tonality not in the contract's format")
         if (written.pitch, written.minor) != (source.pitch, source.minor):
             raise _refuse("key_mismatch", chart=written.name, given=source.name)
         humdrum = transpose(out.humdrum, written, target)
         return out.model_copy(update={"tonality": target.name, "humdrum": humdrum})
 
-    # output_model: any of get_chart's outputs, or GivenChart.
     return Tool(
-        "transpose_chart", DESCRIPTION, TransposeChartIn, BaseModel, transpose_chart
+        name="transpose_chart",
+        description=DESCRIPTION,
+        input_model=TransposeChartIn,
+        output_models=(ChartFound, ChartNotFound, GivenChart),
+        fn=transpose_chart,
     )

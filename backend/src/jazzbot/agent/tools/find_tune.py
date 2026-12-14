@@ -66,6 +66,6 @@ def build_find_tune(engine: AsyncEngine) -> Tool:
         name="find_tune",
         description=DESCRIPTION,
         input_model=FindTuneIn,
-        output_model=FindTuneOut,
+        output_models=(FindTuneOut,),
         fn=find_tune,
     )
