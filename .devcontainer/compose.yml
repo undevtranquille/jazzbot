@@ -30,6 +30,7 @@ services:
       - db_password
     volumes:
       - ..:/workspaces/jazzbot
+      - ${JAZZBOT_MOUNTS_DIR:-./empty-mounts}:/workspaces/mounts
       - claude-config:/home/vscode/.claude
     # Not service_healthy, and not required: if db is stopped or failing, compose
     # only warns and the dev container still opens (/ready then answers 503).
