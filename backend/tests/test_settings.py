@@ -14,7 +14,16 @@ TRICKY_PASSWORD = "p@ss:/w#rd"
 @pytest.fixture(autouse=True)
 def clean_db_env(monkeypatch: pytest.MonkeyPatch) -> None:
     # The developer's shell, make or CI may export these variables: each test starts clean.
-    for name in ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "GIT_SHA"):
+    for name in (
+        "DB_HOST",
+        "DB_PORT",
+        "DB_NAME",
+        "DB_USER",
+        "DB_PASSWORD",
+        "GIT_SHA",
+        "EMBED_BASE_URL",
+        "EMBED_API_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -71,3 +80,15 @@ def test_git_sha_is_read_from_the_environment(
     settings = Settings(_secrets_dir=tmp_path, db_password=SecretStr("x"))
 
     assert settings.git_sha == "0123456789ab"
+
+
+def test_embedding_key_requires_https(tmp_path: Path) -> None:
+    (tmp_path / "db_password").write_text("from-file")
+    (tmp_path / "embed_api_key").write_text("not-a-real-key")
+
+    with pytest.raises(ValidationError, match="https") as excinfo:
+        Settings(_secrets_dir=tmp_path, embed_base_url="http://embed.test/v1")
+    assert "not-a-real-key" not in str(excinfo.value)
+
+    settings = Settings(_secrets_dir=tmp_path, embed_base_url="https://embed.test/v1")
+    assert settings.embed_api_key is not None

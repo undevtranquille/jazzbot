@@ -7,7 +7,7 @@
 export GIT_SHA ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 export VITE_GIT_SHA = $(GIT_SHA)
 
-.PHONY: help install run run-web migrate fmt lint test test-integration check build up down smoke eval load load-dry release-dry release tag
+.PHONY: help install run run-web migrate fmt lint test test-integration check build up down smoke eval load load-dry ingest ingest-dry release-dry release tag
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-17s %s\n", $$1, $$2}'
@@ -95,6 +95,20 @@ load: ## Load the charts from DATA (default .data) into the database (host, afte
 # Not `make load --dry-run`: make would take --dry-run as its own option (-n).
 load-dry: ## Read and validate DATA (default .data) without a database (dev container only)
 	cd backend && uv run python -m jazzbot.charts.loader --dry-run "$(abspath $(DATA))"
+
+# RAG passages: one directory per source (source.toml and chunks.jsonl).
+RAG_DATA ?= .data/rag
+
+# Host only, after `make up`, with the embedding server running (default: Ollama on the
+# host, see EMBED_BASE_URL). Same one-shot service and secret as `make load`, RAG_DATA
+# mounted read-only. -e passes EMBED_BASE_URL and EMBED_MODEL through only when set.
+ingest: ## Embed the passages of RAG_DATA (default .data/rag) into the database (host, after make up)
+	@test -d "$(RAG_DATA)" || { echo "make ingest: $(RAG_DATA) is not a directory" >&2; exit 1; }
+	docker compose build api
+	docker compose run --rm -e EMBED_BASE_URL -e EMBED_MODEL -v "$(abspath $(RAG_DATA)):/data:ro" migrate python -m jazzbot.rag.ingest /data
+
+ingest-dry: ## Read and validate RAG_DATA (default .data/rag): no database, no embedding server
+	cd backend && uv run python -m jazzbot.rag.ingest --dry-run "$(abspath $(RAG_DATA))"
 
 # The release helper: POSIX sh, git, uv and npm.
 # None of these targets pushes: each prints the push command instead.
