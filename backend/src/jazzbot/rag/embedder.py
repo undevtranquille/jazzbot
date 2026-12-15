@@ -16,13 +16,13 @@ class EmbeddingError(Exception):
     """The server answered, but not with one vector of the right size per text."""
 
 
-class _Item(BaseModel):
+class _EmbeddingItem(BaseModel):
     index: int
     embedding: list[float]
 
 
-class _Answer(BaseModel):
-    data: list[_Item]
+class _EmbeddingResponse(BaseModel):
+    data: list[_EmbeddingItem]
 
 
 class Embedder:
@@ -41,7 +41,7 @@ class Embedder:
         )
         response.raise_for_status()
         try:
-            items = _Answer.model_validate_json(response.content).data
+            items = _EmbeddingResponse.model_validate_json(response.content).data
         except ValidationError:
             raise EmbeddingError("malformed response") from None  # never the body
         # Each vector carries its index: the order of the answer is not guaranteed.

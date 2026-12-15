@@ -9,8 +9,8 @@ from typing import Any
 import httpx2
 
 from jazzbot.rag.embedder import Embedder
+from jazzbot.rag.models import DIM
 
-DIM = 1024
 MODEL = "test-embed"
 TEXTS = (
     "The zorblat is an invented instrument with seven brass loops.",

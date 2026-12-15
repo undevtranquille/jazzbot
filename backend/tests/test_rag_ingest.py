@@ -14,7 +14,8 @@ import pytest
 from llm_doubles import lines
 from rag_doubles import TEXTS, node, write_source
 
-from jazzbot.rag.ingest import main, read_source, run
+from jazzbot.rag.ingest import main, run
+from jazzbot.rag.sources import read_source
 
 
 def events(stream: io.StringIO, name: str) -> list[dict[str, Any]]:
