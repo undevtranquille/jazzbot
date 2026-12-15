@@ -40,6 +40,10 @@ services:
     # The database password only: the migration reads no LLM setting.
     secrets:
       - db_password
+    # `make ingest` runs here too and calls the embedding server on the Docker host.
+    # Docker Desktop resolves this name already; a native Linux engine needs the entry.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     read_only: true
     tmpfs:
       - /tmp

@@ -23,6 +23,7 @@ pytestmark = pytest.mark.integration
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 SCRATCH_DB = "jazzbot_schema_test"
+TABLES = ("jazz_sheet", "rag_source", "rag_chunk")
 
 # Invented row that passes every constraint; each test changes one field.
 VALID: dict[str, Any] = {
@@ -119,7 +120,7 @@ def test_upgrade_from_empty_creates_schema(engine: Engine) -> None:
             )
         )
 
-    assert version == "0001"
+    assert version == "0002"
     assert [tuple(row) for row in columns] == [
         ("id", "bigint", "NO", "YES"),
         ("title", "text", "NO", "NO"),
@@ -200,6 +201,30 @@ def test_same_title_other_source_accepted(conn: Connection) -> None:
     insert_sheet(conn, source="another test source")
 
 
+# --- RAG tables (revision 0002) ---------------------------------------------
+
+
+def test_rag_vectors_and_cascade(engine: Engine) -> None:
+    with engine.connect() as connection:
+        types = connection.execute(
+            text(
+                "SELECT format_type(atttypid, atttypmod) FROM pg_attribute"
+                " WHERE attname IN ('embedding', 'fingerprint')"
+                " AND attrelid IN ('rag_chunk'::regclass, 'rag_source'::regclass)"
+            )
+        ).scalars()
+        on_delete = connection.scalar(
+            text(
+                "SELECT confdeltype FROM pg_constraint"
+                " WHERE conname = 'fk_rag_chunk_source_rag_source'"
+            )
+        )
+
+    # The dimension is part of the type: a vector of another size is refused.
+    assert sorted(types) == ["vector(1024)", "vector(1024)"]
+    assert on_delete == "c"  # deleting a source deletes its chunks
+
+
 # --- Migration round trip and model drift ------------------------------------
 
 
@@ -207,12 +232,12 @@ def test_downgrade_then_upgrade(engine: Engine) -> None:
     config = alembic_config()
 
     command.downgrade(config, "base")
-    assert "jazz_sheet" not in inspect(engine).get_table_names()
+    assert not set(TABLES) & set(inspect(engine).get_table_names())
     # Kept on purpose: other objects may depend on them.
     assert {"pg_trgm", "vector"} <= extensions(engine)
 
     command.upgrade(config, "head")
-    assert "jazz_sheet" in inspect(engine).get_table_names()
+    assert set(TABLES) <= set(inspect(engine).get_table_names())
 
 
 def test_model_matches_migration(engine: Engine) -> None:

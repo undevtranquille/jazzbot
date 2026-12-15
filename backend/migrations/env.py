@@ -6,10 +6,11 @@ from alembic import context
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
-# Imported for its side effect: it registers jazz_sheet on Base.metadata.
+# Imported for their side effect: they register the tables on Base.metadata.
 from jazzbot.charts import models  # noqa: F401
 from jazzbot.config import Settings
 from jazzbot.db import Base
+from jazzbot.rag import models as rag_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:

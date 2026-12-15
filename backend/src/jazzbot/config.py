@@ -1,6 +1,8 @@
 """Application settings, read from the environment and from secret files."""
 
-from pydantic import AnyHttpUrl, SecretStr
+from typing import Self
+
+from pydantic import AnyHttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -23,6 +25,21 @@ class Settings(BaseSettings):
     # OTLP/HTTP endpoint of Phoenix, not a secret; unset (tests, CI, prod): tracing off.
     otlp_traces_endpoint: AnyHttpUrl | None = None
     trace_project: str = "dev"  # the Phoenix project the spans land in
+    # Embedding server, OpenAI embeddings format. Default: Ollama on the Docker host;
+    # any compatible server or provider works (changing it means a re-ingest).
+    embed_base_url: AnyHttpUrl = AnyHttpUrl("http://host.docker.internal:11434/v1")
+    embed_model: str = "bge-m3"
+    embed_timeout: float = 120.0  # seconds per request: a batch, or a cold model load
+    # Secret file, only for a provider that needs a key; a local server takes none.
+    embed_api_key: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def key_needs_https(self) -> Self:
+        # A key in a header over plain HTTP would cross the network readable. Field names
+        # only in the message: never the key.
+        if self.embed_api_key is not None and self.embed_base_url.scheme != "https":
+            raise ValueError("embed_api_key requires an https embed_base_url")
+        return self
 
     @property
     def database_url(self) -> URL:

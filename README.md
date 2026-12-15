@@ -42,6 +42,15 @@ make load       # write the charts into the database (host, after `make up`)
 The reader is strict: a file that breaks the notation is refused with its line and reason.
 The notation is specified in [`backend/src/jazzbot/charts/humdrum.py`](backend/src/jazzbot/charts/humdrum.py).
 
+## Passages for retrieval
+
+Chunked passages are kept outside the repository in `.data/rag/`, one folder per source
+(`source.toml` and `chunks.jsonl`; contract in [`rag/ingest.py`](backend/src/jazzbot/rag/ingest.py)).
+`make ingest-dry` validates them (dev container); `make ingest` embeds and stores them (host,
+after `make up`). Embeddings come from any OpenAI-compatible `/embeddings` server
+(`EMBED_BASE_URL`, `EMBED_MODEL`; default: a local Ollama with `bge-m3`). A rerun skips a source
+whose file and model are unchanged.
+
 ## Configuration
 
 The LLM is any provider with an OpenAI-compatible API, Groq by default. A profile in
@@ -56,7 +65,7 @@ database password.
 | LLM | mock | mock | real (Groq by default) |
 | Database password | dummy password, local database only (tracked) | dummy `DB_PASSWORD` variable, throwaway PostgreSQL service | `$JAZZBOT_SECRETS_DIR/db_password`, as a compose secret |
 | LLM API key | none | none | `$JAZZBOT_SECRETS_DIR/llm_api_key`, as a compose secret |
-| How to run | `make migrate`, `make run`, `make run-web`, `make check`, `make test-integration` | each pull request and push to `main`: `make check`, `make migrate`, `make test-integration` | on the host: `make up`, `make load`, `make smoke`, `make down` |
+| How to run | `make migrate`, `make run`, `make run-web`, `make check`, `make test-integration` | each pull request and push to `main`: `make check`, `make migrate`, `make test-integration` | on the host: `make up`, `make load`, `make ingest`, `make smoke`, `make down` |
 
 A `prod` profile also exists, with the same mechanism, and keeps message text out of the logs.
 
