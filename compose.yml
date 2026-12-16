@@ -104,7 +104,7 @@ services:
   # with phoenix stopped, spans are dropped and requests still succeed.
   phoenix:
     # arizephoenix/phoenix:version-22.1.0-nonroot, multi-arch index digest: bump both.
-    image: arizephoenix/phoenix:version-22.1.0-nonroot@sha256:c72f6ca6d61b19d1f037c4e0830d030ef219d6ef31076a7d2b8b0adc191dcccd
+    image: arizephoenix/phoenix:version-22.2.0-nonroot@sha256:f453ad747e7a895eab2d71f39366e31d15c630a681a51212f87bce253371f44e
     profiles: [dev]
     environment:
       # SQLite database in the named volume: traces survive the container.
