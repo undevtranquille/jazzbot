@@ -6,7 +6,6 @@ database is never touched. No test reaches a real embedding server: CI has none.
 
 import asyncio
 import io
-import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -15,13 +14,24 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from llm_doubles import lines
-from rag_doubles import TEXTS, FakeEmbeddings, embedder, node, vector, write_source
+from rag_doubles import (
+    HEADER,
+    MODEL,
+    TEXTS,
+    URL,
+    FakeEmbeddings,
+    embedder,
+    node,
+    vector,
+    write_source,
+)
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from jazzbot.config import Settings
 from jazzbot.rag.ingest import Summary, main, run
+from jazzbot.rag.search import Passage, index_config, nearest
 
 pytestmark = pytest.mark.integration
 
@@ -91,9 +101,9 @@ def test_first_ingest(
     ]
     # The node metadata is kept whole, with the neighbours' ids.
     [(metadata,)] = rows(db, "SELECT metadata FROM rag_chunk WHERE id = 'alpha:1-1'")
-    assert (metadata["header"], metadata["prev_id"]) == ("Invented Topic", "alpha:1-0")
+    assert (metadata["header"], metadata["prev_id"]) == (HEADER, "alpha:1-0")
     # Documents are embedded with their header first (doc_format).
-    assert f"Invented Topic\n{TEXTS[0]}" in fake.requests[1]["input"]
+    assert f"{HEADER}\n{TEXTS[0]}" in fake.requests[1]["input"]
 
 
 def test_rerun_embeds_only_the_probe(
@@ -166,22 +176,35 @@ def test_source_for_another_model_refused(
     assert "model" in events(stream, "ingest.source_rejected")[0]["reason"]
 
 
-def test_nearest_chunk_is_the_matching_one(
+def test_search_finds_the_matching_passage_with_its_citation(
     tmp_path: Path, engines: tuple[Engine, AsyncEngine], db: Engine
 ) -> None:
     write_source(tmp_path)
     ingest(engines, tmp_path, FakeEmbeddings())
 
-    with db.connect() as conn:
-        nearest = conn.scalar(
-            text(
-                "SELECT id FROM rag_chunk"
-                " ORDER BY embedding <=> CAST(:q AS vector) LIMIT 1"
-            ),
-            {"q": json.dumps(vector("quovian scale"))},
-        )
+    async def search() -> tuple[list[tuple[str, str]], list[Passage]]:
+        async with engines[1].connect() as conn:
+            config = await index_config(conn)
+            return config, await nearest(conn, vector("quovian scale"), 2)
 
-    assert nearest == "alpha:1-2"
+    config, passages = asyncio.run(search())
+
+    # What search_docs must embed the question with.
+    assert config == [(MODEL, "{query}")]
+    assert len(passages) == 2
+    assert passages[0].score > passages[1].score  # a similarity, not a distance
+    first = passages[0]
+    assert (first.id, first.text) == ("alpha:1-2", TEXTS[2])
+    assert (first.title, first.section, first.url) == (
+        "Invented Topic",
+        HEADER,
+        URL,
+    )
+    assert (first.source_title, first.license, first.citation) == (
+        "Invented Test Set",
+        "CC0-1.0",
+        "Invented for the tests",
+    )
 
 
 def test_unreachable_embedding_server_exits_1(

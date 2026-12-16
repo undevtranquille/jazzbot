@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from llm_doubles import lines
-from rag_doubles import TEXTS, node, write_source
+from rag_doubles import HEADER, TEXTS, node, write_source
 
 from jazzbot.rag.ingest import main, run
 from jazzbot.rag.sources import read_source
@@ -27,7 +27,7 @@ def test_read_valid_source(tmp_path: Path) -> None:
 
     assert source.name == "alpha"  # the directory, not the toml's display name
     assert [c.id for c in source.chunks] == ["alpha:1-0", "alpha:1-1", "alpha:1-2"]
-    assert source.documents()[0] == f"Invented Topic\n{TEXTS[0]}"
+    assert source.documents()[0] == f"{HEADER}\n{TEXTS[0]}"
 
 
 def _without_header() -> list[dict[str, Any]]:

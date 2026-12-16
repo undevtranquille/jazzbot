@@ -104,7 +104,7 @@ def test_extra_toml_keys_allowed(tmp_path: Path, stream: io.StringIO) -> None:
         tmp_path,
         "alpha",
         "Alpha Test Set",
-        url="https://example.org/invented",
+        url="https://docs.invalid/invented",
         sha256="0" * 64,
         edition="second",
     )

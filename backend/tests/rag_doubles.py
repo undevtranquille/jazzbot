@@ -12,6 +12,9 @@ from jazzbot.rag.embedder import Embedder
 from jazzbot.rag.models import DIM
 
 MODEL = "test-embed"
+HEADER = "Invented Topic › Invented Section"  # unlike the title: a swap shows
+# .invalid never resolves (RFC 6761): no test can reach a real site.
+URL = "https://docs.invalid/invented-topic"
 TEXTS = (
     "The zorblat is an invented instrument with seven brass loops.",
     "Plinkety rhythm is an invented groove in five beats.",
@@ -30,9 +33,9 @@ def node(folder: str, n: int, text: str) -> dict[str, Any]:
     """One chunks.jsonl line, shaped like the real ones."""
     metadata = {
         "source": folder,
-        "header": "Invented Topic",
+        "header": HEADER,
         "title": "Invented Topic",
-        "url": "https://example.org/invented-topic",
+        "url": URL,
     }
     prev_id = f"{folder}:1-{n - 1}" if n else None
     return {
