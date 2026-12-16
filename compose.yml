@@ -68,6 +68,15 @@ services:
       JAZZBOT_LLM_PROFILE: dev
       # Not a secret; unset elsewhere: tracing off.
       OTLP_TRACES_ENDPOINT: http://phoenix:6006/v1/traces
+      # search_docs embeds each query with the server and model of `make ingest`:
+      # passed through when set, else the defaults (Ollama on the Docker host).
+      EMBED_BASE_URL:
+      EMBED_MODEL:
+      # Below the tool's 10 s limit (seconds per connect or read).
+      EMBED_TIMEOUT: "5"
+    # As for migrate: Docker Desktop resolves this name, a native Linux engine needs it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     secrets:
       - db_password
       - llm_api_key

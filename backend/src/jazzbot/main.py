@@ -9,6 +9,7 @@ from jazzbot import telemetry, traces
 from jazzbot.agent.agent import Agent
 from jazzbot.agent.tools.find_tune import build_find_tune
 from jazzbot.agent.tools.get_chart import build_get_chart
+from jazzbot.agent.tools.search_docs import build_search_docs
 from jazzbot.agent.tools.transpose_chart import build_transpose_chart
 from jazzbot.api import auth, chat, health
 from jazzbot.api.conversations import Conversations
@@ -16,6 +17,8 @@ from jazzbot.config import Settings
 from jazzbot.db import create_engine_from_settings
 from jazzbot.llm.gateway import LLMGateway
 from jazzbot.llm.profiles import LLMSettings, load_profile
+from jazzbot.rag.embedder import build_embedder
+from jazzbot.rag.models import DIM
 
 
 @asynccontextmanager
@@ -28,6 +31,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine_from_settings(settings)
     app.state.settings = settings
     app.state.engine = engine
+    # No request until search_docs runs: startup never waits on the embedding server.
+    embedder = build_embedder(settings, DIM)
     provider = None
     try:
         # A missing profile, key or prompt still stops startup; the engine is
@@ -39,12 +44,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             build_find_tune(engine),
             build_get_chart(engine),
             build_transpose_chart(engine),
+            build_search_docs(engine, embedder, log_content=profile.log_content),
         ]
         app.state.agent = Agent(LLMGateway(profile), tools)
         app.state.conversations = Conversations()
         yield
     finally:
         telemetry.stop(provider)
+        await embedder.aclose()
         await engine.dispose()
 
 
