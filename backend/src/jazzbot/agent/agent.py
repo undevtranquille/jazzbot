@@ -3,8 +3,7 @@
 import json
 import logging
 import time
-from collections.abc import Iterator, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -39,36 +38,6 @@ _TOOL_LEVELS: dict[Outcome, int] = {
 
 class AgentStepLimit(Exception):
     """The model was still calling tools after MAX_STEPS turns."""
-
-
-def _span(name: str, kind: OpenInferenceSpanKindValues) -> AbstractContextManager[Span]:
-    # No record_exception: an exception's text may hold the user's words.
-    return telemetry.tracer().start_as_current_span(
-        name,
-        attributes={SpanAttributes.OPENINFERENCE_SPAN_KIND: kind.value},
-        record_exception=False,
-        set_status_on_exception=False,
-    )
-
-
-@contextmanager
-def _traced(
-    event: str, kind: OpenInferenceSpanKindValues, fields: dict[str, Any]
-) -> Iterator[Span]:
-    """Run the block in a span, then log `event` with `fields` as they are then. The
-    line and the span's status name the error's type only."""
-    error: str | None = None
-    with _span(event, kind) as span:
-        try:
-            yield span
-        except BaseException as exc:
-            error = type(exc).__name__
-            raise
-        finally:
-            # Inside the span: the line carries its trace_id.
-            level = logging.ERROR if error else logging.INFO
-            traces.emit(event, level, **fields, error_type=error)
-            span.set_status(StatusCode.ERROR if error else StatusCode.OK, error)
 
 
 class Agent:
@@ -106,7 +75,9 @@ class Agent:
         # Token as a context manager (3.14): run_id is reset after the line is logged.
         with (
             traces.run_id.set(str(uuid4())),
-            _traced("agent.run", OpenInferenceSpanKindValues.AGENT, fields) as span,
+            telemetry.traced(
+                "agent.run", OpenInferenceSpanKindValues.AGENT, fields
+            ) as span,
         ):
             # Phoenix groups the turns of a conversation by this id.
             if (conversation := traces.conversation_id.get()) is not None:
@@ -133,7 +104,7 @@ class Agent:
         fields: dict[str, Any] = {"tools_called": called, "finish_reason": None}
         with (
             traces.step.set(step),
-            _traced("agent.step", OpenInferenceSpanKindValues.CHAIN, fields),
+            telemetry.traced("agent.step", OpenInferenceSpanKindValues.CHAIN, fields),
         ):
             completion = await self._gateway.complete(messages, self._schemas)
             fields["finish_reason"] = completion.finish_reason
@@ -164,7 +135,9 @@ class Agent:
                 # Counted as it starts: after a cancellation, the rest never ran.
                 called.append(call.name)
                 tools_called.append(call.name)
-                with _span("agent.tool", OpenInferenceSpanKindValues.TOOL) as span:
+                with telemetry.span(
+                    "agent.tool", OpenInferenceSpanKindValues.TOOL
+                ) as span:
                     content = await self._call_tool(call, span)
                 messages.append(
                     {

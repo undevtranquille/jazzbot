@@ -3,11 +3,15 @@
 The JSON lines of traces.py stay the source of truth: spans only mirror them.
 """
 
-from collections.abc import Sequence
+import logging
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from typing import Any
 
 from openinference.instrumentation import TraceConfig
 from openinference.instrumentation.openai import OpenAIInstrumentor
 from openinference.semconv.resource import ResourceAttributes
+from openinference.semconv.trace import OpenInferenceSpanKindValues, SpanAttributes
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, TracerProvider
@@ -17,8 +21,9 @@ from opentelemetry.sdk.trace.export import (
     SpanExporter,
     SpanExportResult,
 )
-from opentelemetry.trace import NoOpTracer, Status, Tracer
+from opentelemetry.trace import NoOpTracer, Span, Status, StatusCode, Tracer
 
+from jazzbot import traces
 from jazzbot.config import Settings
 
 # Seconds per export, retries included: bounds the wait on a stopped collector.
@@ -31,6 +36,37 @@ _tracer: Tracer = NoOpTracer()
 def tracer() -> Tracer:
     """The agent's tracer: a no-op until start(), so spans cost nothing when off."""
     return _tracer
+
+
+def span(name: str, kind: OpenInferenceSpanKindValues) -> AbstractContextManager[Span]:
+    """A child of the current span. The caller sets the status: no record_exception,
+    since an exception's text may hold the user's words."""
+    return tracer().start_as_current_span(
+        name,
+        attributes={SpanAttributes.OPENINFERENCE_SPAN_KIND: kind.value},
+        record_exception=False,
+        set_status_on_exception=False,
+    )
+
+
+@contextmanager
+def traced(
+    event: str, kind: OpenInferenceSpanKindValues, fields: dict[str, Any]
+) -> Iterator[Span]:
+    """Run the block in a span, then log `event` with `fields` as they are then. The
+    line and the span's status name the error's type only."""
+    error: str | None = None
+    with span(event, kind) as current:
+        try:
+            yield current
+        except BaseException as exc:
+            error = type(exc).__name__
+            raise
+        finally:
+            # Inside the span: the line carries its trace_id.
+            level = logging.ERROR if error else logging.INFO
+            traces.emit(event, level, **fields, error_type=error)
+            current.set_status(StatusCode.ERROR if error else StatusCode.OK, error)
 
 
 def start(
