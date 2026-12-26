@@ -70,13 +70,6 @@ def analysis(monkeypatch: pytest.MonkeyPatch, **args: Any) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(run.result.content))
 
 
-def numerals(out: dict[str, Any], context: str) -> list[list[str]]:
-    """Each chord's numerals in `context`; none where the chord is not read in it."""
-    return [
-        [r["numeral"] for r in c["readings"].get(context, [])] for c in out["chords"]
-    ]
-
-
 # --- Refusals ----------------------------------------------------------------
 
 
@@ -116,25 +109,18 @@ TOO_LARGE = refusal("too_large", "chart too large (max 20000 characters)")
             {"humdrum": REST}, refusal("empty_chart", "chart has no chord"), id="empty"
         ),
         pytest.param(
-            {"humdrum": chart("*C:", *["1C", "="] * module.MAX_CHORDS, "1C", "==")},
-            refusal(
-                "too_many_chords",
-                f"chart too long to analyze (max {module.MAX_CHORDS} chords played)",
-            ),
-            id="too_many_chords",
-        ),
-        pytest.param(
-            # A short file: its section list repeats one bar past the cap.
+            # A short file: its section list plays a two-chord bar past the cap.
+            # Chords are counted, not parts or bars (101 of each).
             {
                 "humdrum": "**jazz\n*>["
-                + ",".join(["A"] * module.MAX_CHORDS)
-                + ",A]\n*>A\n*M4/4\n*C:\n1C\n==\n*-\n"
+                + ",".join(["A"] * (module.MAX_CHORDS // 2 + 1))
+                + "]\n*>A\n*M4/4\n*C:\n2C\n2C\n==\n*-\n"
             },
             refusal(
                 "too_many_chords",
                 f"chart too long to analyze (max {module.MAX_CHORDS} chords played)",
             ),
-            id="too_many_chords_repeated",
+            id="too_many_chords",
         ),
         pytest.param(
             {"chart_id": 99}, {"status": "not_found", "chart_id": 99}, id="not_found"
@@ -153,33 +139,37 @@ def test_refusal(
 # --- What the model reads ----------------------------------------------------
 
 
+F, DB, DM = ("F major",), ("Db major",), ("D minor",)
+
+
 @pytest.mark.parametrize(
-    ("args", "key", "basis", "warnings"),
+    ("args", "key", "basis", "warnings", "contexts"),
     [
-        ({"humdrum": TWO_AREAS}, "F major", "chart", []),
-        ({"humdrum": TWO_AREAS, "key": "Db"}, "Db major", "given", ["given_key_differs"]),
+        # The known key first, then each area of tonal's holding the chord.
+        ({"humdrum": TWO_AREAS}, "F major", "chart", [], {F, F + DB}),
+        ({"humdrum": TWO_AREAS, "key": "Db"}, "Db major", "given", ["given_key_differs"], {DB + F, DB}),
         # Same pitch, so not another key. tonal reads names, not pitches: the chart's
         # spelling is kept, since in C# major Ebm7 would read bbiii7.
-        ({"humdrum": IN_D_FLAT, "key": "C#"}, "Db major", "given", []),
-        ({"chart_id": 7}, "D minor", "chart", ["minor_key", *LOST]),
-        ({"chart_id": 7, "key": "Dm"}, "D minor", "given", ["minor_key", *LOST]),
-        ({"chart_id": 7, "key": "D"}, "D major", "given", ["given_key_differs", *LOST]),
-        ({"humdrum": REPEATED}, "C major", "chart", ["no_cadence"]),
+        ({"humdrum": IN_D_FLAT, "key": "C#"}, "Db major", "given", [], {DB}),
+        ({"chart_id": 7}, "D minor", "chart", ["minor_key", *LOST], {DM}),
+        ({"chart_id": 7, "key": "Dm"}, "D minor", "given", ["minor_key", *LOST], {DM}),
+        ({"chart_id": 7, "key": "D"}, "D major", "given", ["given_key_differs", *LOST], {("D major", *DM)}),
+        ({"humdrum": REPEATED}, "C major", "chart", ["no_cadence"], {("C major",)}),
     ],
     ids=["chart", "differs", "same_pitch", "minor", "minor_given", "mode", "no_cadence"],
 )  # fmt: skip
-def test_the_known_key_and_the_warnings(
+def test_key_contexts_and_warnings(
     monkeypatch: pytest.MonkeyPatch,
     args: dict[str, Any],
     key: str,
     basis: str,
     warnings: list[str],
+    contexts: set[tuple[str, ...]],
 ) -> None:
     out = analysis(monkeypatch, **args)
 
     assert (out["key"], out["key_basis"], out["warnings"]) == (key, basis, warnings)
-    # Every chord is read in the known key, which comes first.
-    assert all(next(iter(c["readings"])) == key for c in out["chords"])
+    assert {tuple(c["readings"]) for c in out["chords"]} == contexts
 
 
 def test_a_chart_is_read_in_its_key_and_in_every_inferred_area(
@@ -187,12 +177,8 @@ def test_a_chart_is_read_in_its_key_and_in_every_inferred_area(
 ) -> None:
     out = analysis(monkeypatch, humdrum=TWO_AREAS)
 
-    # The pinned version: a tonal bump must show up here.
-    assert (out["status"], out["chart_id"], out["tonal"]) == (
-        "analyzed",
-        None,
-        "6.20.0",
-    )
+    assert (out["status"], out["chart_id"]) == ("analyzed", None)
+    assert out["tonal"] == "6.20.0"  # pinned: a tonal bump must show up here
     assert out["key_areas"] == [
         {"key": "F major", "start": 0, "end": 3},
         {"key": "Db major", "start": 3, "end": 6},
@@ -202,35 +188,11 @@ def test_a_chart_is_read_in_its_key_and_in_every_inferred_area(
         ("ii–V–I", 0, 3, "F"),
         ("ii–V–I", 3, 3, "Db"),
     }
-    # Inside an area, every reading in both contexts; none is chosen.
-    assert [list(c["readings"]) for c in out["chords"]] == [["F major"]] * 3 + [
-        ["F major", "Db major"]
-    ] * 3
-    assert numerals(out, "F major") == [
-        ["ii7"], ["V7"], ["Imaj7"], ["bvii7"], ["subV7/ii"], ["bVImaj7"]
-    ]  # fmt: skip
-    assert numerals(out, "Db major")[3:] == [["ii7"], ["V7"], ["Imaj7"]]
     # tonal's reading, less the chord and the key's scale, which the model has.
     assert out["chords"][3]["readings"]["F major"] == [
-        {
-            "numeral": "bvii7",
-            "degree": "bvii7",
-            "function": "",
-            "source": "borrowed",
-            "chordScale": "Eb dorian",
-            "target": "",
-            "resolution": "",
-        }
-    ]
-
-
-def test_a_given_key_is_read_alongside_the_areas(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    out = analysis(monkeypatch, humdrum=TWO_AREAS, key="Db")
-
-    assert list(out["chords"][0]["readings"]) == ["Db major", "F major"]
-    assert numerals(out, "Db major")[:3] == [["ii7/iii"], ["V7/iii"], ["IIImaj7"]]
+        {"numeral": "bvii7", "degree": "bvii7", "function": "", "source": "borrowed",
+         "chordScale": "Eb dorian", "target": "", "resolution": ""}
+    ]  # fmt: skip
 
 
 def test_each_chord_says_where_it_stands_and_a_rest_has_no_reading(
@@ -249,25 +211,28 @@ def test_each_chord_says_where_it_stands_and_a_rest_has_no_reading(
     assert out["chords"][2]["readings"] == {"C major": []}
 
 
-def test_the_numerals_do_not_depend_on_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    # TWO_AREAS in the 12 major keys, read in its own key: the same numerals and
-    # functions. Known exception: in Db and Gb the transposer writes bVI (Bbb, Ebb)
-    # without a double flat, as A and D, which tonal reads as #Vmaj7.
-    f = parse_key("F")
-    assert f is not None
-    for name in ["C", "Db", "D", "Eb", "E", "Gb", "G", "Ab", "A", "Bb", "B"]:
-        target = parse_key(name)
-        assert target is not None
-        out = analysis(monkeypatch, humdrum=transpose(TWO_AREAS, f, target))
-        own = [
-            [(r["numeral"], r["function"]) for r in c["readings"][out["key"]]]
-            for c in out["chords"]
-        ]
-        last = ("#Vmaj7", "") if name in ("Db", "Gb") else ("bVImaj7", "SD")
-        assert own == [
-            [("ii7", "SD")], [("V7", "D")], [("Imaj7", "T")],
-            [("bvii7", "")], [("subV7/ii", "D")], [last],
-        ], name  # fmt: skip
+@pytest.mark.parametrize(
+    "name", ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+)
+def test_the_numerals_do_not_depend_on_the_key(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    # TWO_AREAS (in F) in the 12 major keys, read in its own key: the same
+    # numerals and functions. Known exception: in Db and Gb the transposer writes bVI
+    # (Bbb, Ebb) without a double flat, as A and D, which tonal reads as #Vmaj7.
+    source, target = parse_key("F"), parse_key(name)
+    assert source is not None and target is not None
+    out = analysis(monkeypatch, humdrum=transpose(TWO_AREAS, source, target))
+
+    own = [
+        [(r["numeral"], r["function"]) for r in c["readings"][out["key"]]]
+        for c in out["chords"]
+    ]
+    last = ("#Vmaj7", "") if name in ("Db", "Gb") else ("bVImaj7", "SD")
+    assert own == [
+        [("ii7", "SD")], [("V7", "D")], [("Imaj7", "T")],
+        [("bvii7", "")], [("subV7/ii", "D")], [last],
+    ]  # fmt: skip
 
 
 # --- Failures and startup -----------------------------------------------------

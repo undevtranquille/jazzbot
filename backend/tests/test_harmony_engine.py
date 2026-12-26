@@ -124,22 +124,19 @@ def test_readings_are_pinned(in_c: Analysis) -> None:
     assert out == READINGS
 
 
-def test_keys_areas_and_patterns(in_c: Analysis) -> None:
+def test_keys_and_contexts(in_c: Analysis) -> None:
     alone = run(PROGRESSION)
 
+    # Areas and patterns are checked through the tool, in test_analyze_chart.py.
     assert alone.keys == ["F major"] * 3 + ["Db major"] * 4  # the rest keeps Db
-    assert [(a.key, a.start, a.end) for a in alone.keyAreas] == [
-        ("F major", 0, 3),
-        ("Db major", 3, 7),
-    ]
-    assert {(m.name, m.start, m.tonic) for m in alone.patterns} >= {
-        ("ii–V–I", 0, "F"),
-        ("ii–V–I", 3, "Db"),
-    }
     # No key given: only the areas tonal infers.
     assert [set(r) for r in alone.readings] == [{"F major"}] * 3 + [{"Db major"}] * 4
     # The next chord informs a reading: C7 before Fmaj7 resolves (alone it would not).
     assert in_c.readings[1]["C major"][0]["resolution"] == "functioning"
+
+
+async def gather(*charts: Chart) -> list[Analysis]:
+    return list(await asyncio.gather(*(analyze(played(c)) for c in charts)))
 
 
 def test_durations_reach_tonal() -> None:
@@ -152,10 +149,6 @@ def test_durations_reach_tonal() -> None:
         )
     )
     assert (a.keys[0], b.keys[0]) == ("C minor", "C major")
-
-
-async def gather(*charts: Chart) -> list[Analysis]:
-    return list(await asyncio.gather(*(analyze(played(c)) for c in charts)))
 
 
 # --- The process -------------------------------------------------------------
