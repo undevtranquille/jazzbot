@@ -8,6 +8,8 @@ cannot change. The quality is copied as written, and the mode is kept.
 import re
 from dataclasses import dataclass
 
+from jazzbot.charts.humdrum import Chart
+
 _LETTERS = "CDEFGAB"
 _NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 # Semitones above the tonic -> letters above the tonic's letter. Each note is spelled
@@ -38,6 +40,10 @@ class Key:
         """As the contract's tonality: "Eb", "F#m"."""
         return self.tonic + ("m" if self.minor else "")
 
+    def same(self, other: Key) -> bool:
+        """The same key whatever the spelling: F# is Gb."""
+        return (self.pitch, self.minor) == (other.pitch, other.minor)
+
 
 def parse_key(text: str) -> Key | None:
     match = _KEY_RE.fullmatch(text.strip())
@@ -45,6 +51,16 @@ def parse_key(text: str) -> Key | None:
         return None
     letter, accidental, minor = match.groups()
     return Key(letter.upper() + accidental, bool(minor))
+
+
+def chart_key(chart: Chart) -> Key:
+    """The key of a chart the reader accepted."""
+    key = parse_key(chart.tonality)
+    if key is None:
+        # The reader writes the contract's format: a bug, not a refusal. An explicit
+        # raise, not an assert: python -O would strip an assert.
+        raise ValueError("chart tonality not in the contract's format")
+    return key
 
 
 def _pitch(note: str) -> int:

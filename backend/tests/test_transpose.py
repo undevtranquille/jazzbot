@@ -5,7 +5,7 @@ import re
 import pytest
 
 from jazzbot.charts.humdrum import QUALITIES, parse
-from jazzbot.charts.transpose import Key, parse_key, transpose
+from jazzbot.charts.transpose import Key, chart_key, parse_key, transpose
 
 # Pitch classes written out here, so the test does not reuse the code's tables.
 PITCH = {"C": 0, "D-": 1, "C#": 1, "D": 2, "E-": 3, "D#": 3, "E": 4, "F": 5, "F#": 6}
@@ -107,3 +107,28 @@ def test_every_quality_is_copied() -> None:
     out = transpose(text, key("C"), key("D"))
 
     assert chords(out) == [f"D{quality}" for quality in QUALITIES]
+
+
+# --- Keys ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("F#", "Gb", True),
+        ("F#m", "Gbm", True),
+        ("F#", "F#m", False),
+        ("F", "Gb", False),
+    ],
+)
+def test_same_key_is_same_pitch_and_mode(a: str, b: str, same: bool) -> None:
+    assert key(a).same(key(b)) is same
+
+
+def test_chart_key_is_the_key_line() -> None:
+    chart = parse(grid("e-", "E-:min7"), metadata=False)
+
+    assert chart_key(chart) == Key("Eb", minor=True)
+    # The reader writes the contract's format: anything else is a bug, raised.
+    with pytest.raises(ValueError, match="contract"):
+        chart_key(chart.model_copy(update={"tonality": "??"}))

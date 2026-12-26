@@ -10,6 +10,7 @@ import pytest
 from chart_doubles import ANNOTATED
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from jazzbot.agent.tools import chart_input
 from jazzbot.agent.tools import get_chart as get_chart_module
 from jazzbot.agent.tools import transpose_chart as module
 from jazzbot.agent.tools.contract import call_tool
@@ -72,7 +73,7 @@ def refusal(reason: str, message: str) -> dict[str, str]:
             refusal("mode_change", "mode change not supported; keep the source mode"),
         ),
         (
-            {"humdrum": "x" * (module.MAX_HUMDRUM_CHARS + 1), **KEYS},
+            {"humdrum": "x" * (chart_input.MAX_HUMDRUM_CHARS + 1), **KEYS},
             refusal("too_large", "chart too large (max 20000 characters)"),
         ),
         (
@@ -128,12 +129,12 @@ def test_refusal(
 
 
 def test_unreadable_tonality_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    real_parse = module.parse
+    real_parse = chart_input.parse
 
     def odd_tonality(text: str, **kwargs: Any) -> Chart:
         return real_parse(text, **kwargs).model_copy(update={"tonality": "??"})
 
-    monkeypatch.setattr(module, "parse", odd_tonality)
+    monkeypatch.setattr(chart_input, "parse", odd_tonality)
     tool = module.build_transpose_chart(cast(AsyncEngine, StubEngine()))
 
     run = asyncio.run(call_tool(tool, json.dumps({"humdrum": BARE, **KEYS})))

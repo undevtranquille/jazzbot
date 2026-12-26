@@ -6,13 +6,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from jazzbot.agent.tools.chart_input import given_humdrum, key_arg, read_chart
 from jazzbot.agent.tools.contract import Tool, ToolRefusal
-from jazzbot.agent.tools.get_chart import ChartFound, ChartNotFound, load_chart
-from jazzbot.agent.tools.transpose_chart import MAX_HUMDRUM_CHARS
-from jazzbot.agent.tools.transpose_chart import MESSAGES as TRANSPOSE_MESSAGES
-from jazzbot.charts.humdrum import Chart, HumdrumError, parse, unfold
-from jazzbot.charts.transpose import Key, parse_key
-from jazzbot.harmony.adapter import played
+from jazzbot.agent.tools.get_chart import ChartNotFound
+from jazzbot.charts.transpose import chart_key
+from jazzbot.harmony.adapter import played, played_size, tonal_key
 from jazzbot.harmony.engine import SCRIPT, KeyArea, Pattern, analyze
 
 # Played chords, repeats unfolded: bounds what the model reads (about 430 bytes a
@@ -35,25 +33,6 @@ DESCRIPTION = (
     " then call again."
 )
 
-# In the order of the checks: a call gets the first only. Each says what to do next.
-MESSAGES = {
-    reason: TRANSPOSE_MESSAGES[reason]
-    for reason in ("missing_chart", "both_charts", "unknown_key", "too_large")
-} | {
-    "invalid_humdrum": "invalid humdrum: {error}; fix it and call again",
-    "empty_chart": "chart has no chord",
-    "too_many_chords": f"chart too long to analyze (max {MAX_CHORDS} chords played)",
-}
-
-
-def _refuse(reason: str, **values: object) -> ToolRefusal:
-    return ToolRefusal(reason, MESSAGES[reason].format(**values))
-
-
-def _tonal_key(key: Key) -> str:
-    """tonal's name of `key`: "Eb major", "F# minor"."""
-    return f"{key.tonic} {'minor' if key.minor else 'major'}"
-
 
 class AnalyzeChartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -61,14 +40,6 @@ class AnalyzeChartIn(BaseModel):
     chart_id: int | None = Field(None, strict=True, ge=1)  # as get_chart
     humdrum: str | None = None
     key: str | None = None
-
-
-def _played_size(chart: Chart) -> int:
-    """How many chords tonal would get, counted without unfolding them: a short
-    section list can repeat a part thousands of times, and building every played
-    chord would block the event loop before any cap applies."""
-    size = {id(part): sum(len(m.chords) for m in part.measures) for part in chart.parts}
-    return sum(size[id(part)] for part in unfold(chart))
 
 
 class Reading(BaseModel):
@@ -117,46 +88,29 @@ def build_analyze_chart(engine: AsyncEngine) -> Tool:
         raise RuntimeError(f"analyze_chart needs {SCRIPT} (run from backend/)")
 
     async def analyze_chart(args: AnalyzeChartIn) -> ChartAnalysis | ChartNotFound:
-        given = args.humdrum if args.humdrum and args.humdrum.strip() else ""
-        if (args.chart_id is None) == (not given):
-            raise _refuse("both_charts" if given else "missing_chart")
-        text = (args.key or "").strip()  # blank: no key given
-        key = parse_key(text) if text else None
-        if text and key is None:
-            raise _refuse("unknown_key", text=text)
-        chart: Chart
-        if args.chart_id is not None:
-            stored = await load_chart(engine, args.chart_id)
-            if not isinstance(stored, ChartFound):
-                return ChartNotFound(chart_id=args.chart_id)
-            # The loader read every stored chart: a failure is a data bug, raised.
-            chart = parse(stored.humdrum)
-        elif len(given) > MAX_HUMDRUM_CHARS:
-            raise _refuse("too_large")
-        else:
-            try:
-                chart = parse(given, metadata=False)
-            except HumdrumError as exc:
-                raise _refuse("invalid_humdrum", error=exc) from exc
-        if not any(c.root for p in chart.parts for m in p.measures for c in m.chords):
-            raise _refuse("empty_chart")
-        if _played_size(chart) > MAX_CHORDS:
-            raise _refuse("too_many_chords")
+        # In the order of the checks: a call gets the first refusal only.
+        given = given_humdrum(args.chart_id, args.humdrum)
+        key = key_arg(args.key)
+        read = await read_chart(engine, args.chart_id, given)
+        if isinstance(read, ChartNotFound):
+            return read  # as get_chart
+        chart, _ = read
+        if played_size(chart) > MAX_CHORDS:
+            raise ToolRefusal(
+                "too_many_chords",
+                f"chart too long to analyze (max {MAX_CHORDS} chords played)",
+            )
         chords = played(chart)
 
-        written = parse_key(chart.tonality)
-        if written is None:
-            # The reader writes the contract's format: a bug, not a refusal.
-            raise ValueError("chart tonality not in the contract's format")
+        written = chart_key(chart)
         # Compared by pitch: tonal reads names, so C# on a Db chart would misread
         # every chord. The same key keeps the chart's spelling.
-        same = key is None or (key.pitch, key.minor) == (written.pitch, written.minor)
-        known = written if same or key is None else key
-        name = _tonal_key(known)
+        known = written if key is None or key.same(written) else key
+        name = tonal_key(known)
         out = await analyze(chords, name)
         # In the order the description lists them.
         flags = {
-            "given_key_differs": not same,
+            "given_key_differs": known != written,
             "minor_key": known.minor,
             "alternatives_lost": any(p.chord.alternative for p in chords),
             "fermatas_lost": any(p.chord.fermata for p in chords),

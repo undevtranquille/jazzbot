@@ -7,7 +7,7 @@ Pure tests: no tonal here. The played order itself is tested in test_humdrum.py
 import pytest
 
 from jazzbot.charts.humdrum import QUALITIES, Chart, Chord, parse
-from jazzbot.harmony.adapter import TONAL_QUALITY, played, symbol
+from jazzbot.harmony.adapter import TONAL_QUALITY, played, played_size, symbol
 
 
 def chart(*body: str, meter: str = "*M4/4") -> Chart:
@@ -91,3 +91,12 @@ def test_alternatives_and_fermatas_stay_on_the_source_chord() -> None:
     alternative = out[0].chord.alternative
     assert alternative is not None and symbol(alternative) == "Ab7"  # not A minor
     assert out[1].chord.fermata
+
+
+def test_played_size_counts_what_played_unfolds() -> None:
+    # A section list repeating a two-chord section: six chords played, from one bar.
+    chart = parse(
+        "**jazz\n*>[A,A,A]\n*>A\n*M4/4\n*C:\n2C\n2G7\n==\n*-\n", metadata=False
+    )
+
+    assert played_size(chart) == len(played(chart)) == 6

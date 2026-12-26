@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from jazzbot.agent.tools import analyze_chart as module
+from jazzbot.agent.tools import chart_input
 from jazzbot.agent.tools import get_chart as get_chart_module
 from jazzbot.agent.tools.contract import ToolRun, call_tool
 from jazzbot.charts.humdrum import Chart
@@ -34,7 +35,7 @@ IN_D_FLAT = chart("*D-:", "2E-:min7", "2A-7", "=", "1D-:maj7", "==")
 # Played twice (bar is not measure), with a rest, and no pattern for tonal.
 REPEATED = "**jazz\n*>[A,A]\n*>A\n*M4/4\n*C:\n1C:maj7\n=\n1A-7\n=\n1r\n==\n*-\n"
 REST = chart("*C:", "1r", "==")
-HUGE = "x" * (module.MAX_HUMDRUM_CHARS + 1)
+HUGE = "x" * (chart_input.MAX_HUMDRUM_CHARS + 1)
 # Stored as chart 7: minor, with what tonal is never given, an alternative chord
 # (B-7) and a fermata.
 MINOR = "**jazz\n*M3/4\n*d:\n2.Eh7(B-7)\n=\n2.A7\n=\n2.D:min6;\n==\n*-\n"
@@ -250,12 +251,12 @@ def test_a_tonal_failure_is_a_tool_error(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_an_unreadable_tonality_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    real_parse = module.parse
+    real_parse = chart_input.parse
 
     def odd_tonality(text: str, **kwargs: Any) -> Chart:
         return real_parse(text, **kwargs).model_copy(update={"tonality": "??"})
 
-    monkeypatch.setattr(module, "parse", odd_tonality)
+    monkeypatch.setattr(chart_input, "parse", odd_tonality)
     run = call(monkeypatch, humdrum=TWO_AREAS)
 
     assert run.outcome == "error"

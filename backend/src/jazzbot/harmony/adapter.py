@@ -7,6 +7,7 @@ its source chord and where it stands in the file: a caller maps results back by 
 from dataclasses import dataclass
 
 from jazzbot.charts.humdrum import Chart, Chord, unfold
+from jazzbot.charts.transpose import Key
 
 # Our quality -> tonal's writing, every quality listed by hand: a quality the reader
 # gains has no writing until one is chosen and tested. Where tonal's dictionary differs
@@ -65,3 +66,16 @@ def played(chart: Chart) -> list[Played]:
         for bar, (label, measure) in enumerate(measures, start=1)
         for chord in measure.chords
     ]
+
+
+def played_size(chart: Chart) -> int:
+    """len(played(chart)), counted without building it: a short section list can
+    repeat a part thousands of times, and building every played chord would block
+    the event loop before any cap applies."""
+    size = {id(part): sum(len(m.chords) for m in part.measures) for part in chart.parts}
+    return sum(size[id(part)] for part in unfold(chart))
+
+
+def tonal_key(key: Key) -> str:
+    """tonal's name of `key`: "Eb major", "F# minor"."""
+    return f"{key.tonic} {'minor' if key.minor else 'major'}"

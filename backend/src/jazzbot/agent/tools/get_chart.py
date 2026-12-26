@@ -61,7 +61,7 @@ class ChartNotFound(GetChartOut):
 
 
 async def load_chart(engine: AsyncEngine, chart_id: int) -> GetChartOut:
-    """The stored chart `chart_id`, as get_chart returns it (transpose_chart too)."""
+    """The stored chart `chart_id`, as get_chart returns it (chart_input too)."""
     async with engine.connect() as conn:
         sheet = await get_sheet(conn, chart_id)
     if sheet is None:
