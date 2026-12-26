@@ -7,9 +7,10 @@ harmony and analysis, and to suggest ways to practise and improvise, for beginne
 advanced players alike, by combining grounded musical knowledge, deterministic analysis and
 generative AI.
 
-It is a work in progress. Today the agent chats through a web interface and can look up a
-tune and read its chord chart. Next come dedicated analysis tools and retrieval over jazz
-documents with cited sources (RAG).
+It is a work in progress. Today the agent chats through a web interface. Its tools look up a
+tune, read and transpose its chord chart, analyze its harmony with the
+[tonal](https://github.com/tonaljs/tonal) library, and search loaded jazz documents for
+passages it cites (RAG).
 
 ## Quick start
 
@@ -49,7 +50,8 @@ Chunked passages are kept outside the repository in `.data/rag/`, one folder per
 `make ingest-dry` validates them (dev container); `make ingest` embeds and stores them (host,
 after `make up`). Embeddings come from any OpenAI-compatible `/embeddings` server
 (`EMBED_BASE_URL`, `EMBED_MODEL`; default: a local Ollama with `bge-m3`). A rerun skips a source
-whose file and model are unchanged.
+whose file and model are unchanged. The `search_docs` tool embeds each query with the same
+server and model.
 
 ## Configuration
 
@@ -74,8 +76,9 @@ A `prod` profile also exists, with the same mechanism, and keeps message text ou
 The API keeps one conversation per guest, in memory only: it is erased after an hour without
 activity (at the next request), when the guest deletes it or starts another, when newer
 conversations need the room, or when the server restarts. No account is needed. Message text
-appears in logs only with the local profiles (test and dev); the prod profile keeps it out. Messages
-are sent to a third-party LLM provider to generate answers.
+appears in logs and traces only with the local profiles (test and dev); the prod profile keeps it out. Messages
+are sent to a third-party LLM provider to generate answers. Search queries are sent to the
+embedding server (a local Ollama by default).
 
 ## Contributing
 
