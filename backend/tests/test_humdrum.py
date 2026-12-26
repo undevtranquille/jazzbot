@@ -18,6 +18,7 @@ from jazzbot.charts.humdrum import (
     Part,
     parse,
     strip_extras,
+    unfold,
 )
 
 HEAD = "!!!OTL: Invented Tune\n!!!COM: Nobody, A.\n!!!ODT: 1999\n"
@@ -442,6 +443,53 @@ def test_markers_may_be_empty() -> None:
         ("B", 1),
         ("Coda", 1),
     ]
+
+
+@pytest.mark.parametrize(
+    ("data", "played"),
+    [
+        # No labels: the one part, as written.
+        (bars("C", "D"), "-:C -:D"),
+        (["*>[A,B,A]", "*>A", "1C", "=", "*>B", "1F", "=="], "A:C B:F A:C"),
+        (
+            # Each ending is the first of its name after its section: the second N1
+            # is the one after S. N2 is empty: S, right after it, is the ending.
+            [
+                "*>[A,N1,A,N2,S,N1,S,N2]",
+                "*>A", "1C", "=",
+                "*>N1", "1G7", "=",
+                "*>N2", "*>S", "1F", "=",
+                "*>N1", "1C7", "=",
+                "*>N2", "1B-", "==",
+            ],
+            "A:C N1:G7 A:C S:F N1:C7 S:F N2:B-",
+        ),
+        (
+            # Markers are played where the list puts them, and skipped to find an
+            # ending's section: ToCod stands after the endings in the file.
+            [
+                "*>[Sign,A,ToCod,N1,A,ToCod,N2,Coda]",
+                "*>Sign", "*>A", "1C", "=",
+                "*>N1", "1E", "=",
+                "*>N2", "1F", "=",
+                "*>ToCod", "1D", "=",
+                "*>Coda", "1G", "==",
+            ],
+            "A:C ToCod:D N1:E A:C ToCod:D N2:F Coda:G",
+        ),
+    ],
+    ids=["no-labels", "repeat", "endings", "markers"],
+)  # fmt: skip
+def test_unfold_plays_the_section_list(data: list[str], played: str) -> None:
+    parts = unfold(parse(jazz(*data)))
+
+    chords = [
+        f"{part.label or '-'}:{chord.text[1:]}"  # the text without its duration
+        for part in parts
+        for measure in part.measures
+        for chord in measure.chords
+    ]
+    assert " ".join(chords) == played
 
 
 @pytest.mark.parametrize("label", ["A", "M9", "O", "Z12", "Intro", "Verse", "Outro"])

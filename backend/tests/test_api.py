@@ -3,7 +3,7 @@
 import asyncio
 import re
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -13,8 +13,11 @@ from opentelemetry.trace import NoOpTracer
 from pydantic import ValidationError
 
 from jazzbot import telemetry
+from jazzbot.agent.agent import Agent
+from jazzbot.agent.tools.contract import Tool
 from jazzbot.api.health import get_database_probe, get_settings
 from jazzbot.config import Settings
+from jazzbot.llm.gateway import LLMGateway
 from jazzbot.main import app
 
 # Read from the file, not from the installed package: the test proves the version
@@ -85,6 +88,20 @@ def test_startup_without_endpoint_configures_no_tracing(
     with TestClient(app):  # runs the lifespan
         assert not OpenAIInstrumentor().is_instrumented_by_opentelemetry
         assert isinstance(telemetry.tracer(), NoOpTracer)
+
+
+def test_startup_registers_analyze_chart(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DB_PASSWORD", "unit-test-not-a-secret")  # Settings() passes
+    names: list[str] = []
+
+    def agent(gateway: LLMGateway, tools: Sequence[Tool]) -> Agent:
+        names.extend(tool.name for tool in tools)
+        return Agent(gateway, tools)
+
+    monkeypatch.setattr("jazzbot.main.Agent", agent)
+    # Runs the lifespan, which also checks Node and harmony/analyze.mjs (from backend/).
+    with TestClient(app):
+        assert "analyze_chart" in names
 
 
 def test_startup_fails_without_system_md(

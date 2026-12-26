@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, Response
 
 from jazzbot import telemetry, traces
 from jazzbot.agent.agent import Agent
+from jazzbot.agent.tools.analyze_chart import build_analyze_chart
 from jazzbot.agent.tools.find_tune import build_find_tune
 from jazzbot.agent.tools.get_chart import build_get_chart
 from jazzbot.agent.tools.search_docs import build_search_docs
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             build_find_tune(engine),
             build_get_chart(engine),
             build_transpose_chart(engine),
+            build_analyze_chart(engine),
             build_search_docs(engine, embedder, log_content=profile.log_content),
         ]
         app.state.agent = Agent(LLMGateway(profile), tools)

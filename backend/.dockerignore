@@ -8,6 +8,11 @@
 !config/
 # The agent's system prompt (prompts/system.md), read at startup.
 !prompts/
+# tonal's npm project (installed in the image) and the script the API runs with it.
+!harmony/package.json
+!harmony/package-lock.json
+!harmony/.npmrc
+!harmony/analyze.mjs
 # Alembic: the migrate service runs them from the same image.
 !alembic.ini
 !migrations/

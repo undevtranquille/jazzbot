@@ -19,6 +19,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # Node stays on 24, the major of frontend/.nvmrc: engines.node rejects another.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: chore
       include: scope
@@ -58,6 +62,17 @@ updates:
   # frontend/package.json and package-lock.json.
   - package-ecosystem: npm
     directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+
+  # backend/harmony/package.json and package-lock.json: tonal, run by the API.
+  - package-ecosystem: npm
+    directory: /backend/harmony
     schedule:
       interval: weekly
     cooldown:

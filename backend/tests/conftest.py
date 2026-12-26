@@ -1,5 +1,7 @@
-"""Suite-wide fixtures: mock LLM profile, captured traces, empty conversations."""
+"""Suite-wide fixtures: mock LLM profile, captured traces, empty conversations, a
+fresh Node limit."""
 
+import asyncio
 import io
 from collections.abc import Iterator
 from pathlib import Path
@@ -8,6 +10,7 @@ import pytest
 
 from jazzbot import traces
 from jazzbot.api.conversations import Conversations
+from jazzbot.harmony import engine
 from jazzbot.llm.profiles import ActiveProfile, LLMSettings, load_profile
 from jazzbot.main import app
 
@@ -57,3 +60,10 @@ def conversations(clock: Clock) -> Iterator[None]:
     app.state.conversations = Conversations(clock)
     yield
     del app.state.conversations
+
+
+@pytest.fixture(autouse=True)
+def node_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A semaphore is bound to the first event loop it waits in, and each test runs
+    # its own loop: a module-global one would fail the next test that waits on it.
+    monkeypatch.setattr(engine, "_NODES", asyncio.Semaphore(engine.MAX_NODES))

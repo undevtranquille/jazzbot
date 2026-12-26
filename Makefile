@@ -14,6 +14,7 @@ help: ## Show this help
 
 install: ## Install locked dependencies and enable the git hooks
 	cd backend && uv sync --locked
+	cd backend/harmony && npm ci
 	cd frontend && npm ci
 	git config core.hooksPath .githooks
 
@@ -28,8 +29,15 @@ run-web: ## Start the frontend dev server on http://localhost:5173
 migrate: ## Upgrade the database schema to the latest revision
 	cd backend && uv run alembic upgrade head
 
+# backend/harmony's script, checked by the frontend's ESLint and Prettier with its config:
+# run from the root, as ESLint ignores files outside its working directory.
+HARMONY_JS = backend/harmony/analyze.mjs
+HARMONY_ESLINT = frontend/node_modules/.bin/eslint -c frontend/eslint.config.js
+HARMONY_PRETTIER = frontend/node_modules/.bin/prettier --config frontend/.prettierrc.json
+
 fmt: ## Auto-fix lint issues and format the code
 	cd backend && uv run ruff check --fix && uv run ruff format
+	$(HARMONY_ESLINT) --fix $(HARMONY_JS) && $(HARMONY_PRETTIER) --write $(HARMONY_JS)
 	cd frontend && npm run format
 
 # Key scan (PEM private keys, Groq keys): `!` turns a git grep match into a failure.
@@ -37,6 +45,7 @@ fmt: ## Auto-fix lint issues and format the code
 lint: ## Check lint, formatting, and that no private key is tracked
 	! git grep -nIE -e 'BEGIN [A-Z ]*PRIVATE KEY' -e 'gsk_[A-Za-z0-9]{20,}'
 	cd backend && uv run ruff check && uv run ruff format --check
+	$(HARMONY_ESLINT) $(HARMONY_JS) && $(HARMONY_PRETTIER) --check $(HARMONY_JS)
 	cd frontend && npm run lint
 
 test: ## Run tests with coverage (no database needed)
