@@ -582,6 +582,25 @@ def parse(text: str, *, metadata: bool = True) -> Chart:
     return reader.chart(last_line=len(lines), metadata=metadata)
 
 
+def unfold(chart: Chart) -> list[Part]:
+    """The parts of `chart` in the order its section list plays them."""
+    if not chart.part_order:
+        return list(chart.parts)  # no labels: one part, played as written
+    labels = [part.label for part in chart.parts]
+    # Labels are unique, endings aside. An ending is the first of its name after the
+    # nearest section before it in the list, markers skipped: the rule part_order
+    # checked, so every lookup below succeeds.
+    order: list[Part] = []
+    after = 0  # just past the last section played
+    for item in chart.part_order:
+        ending = _ENDING_RE.fullmatch(item)
+        i = labels.index(item, after if ending else 0)
+        if not ending and item not in _MARKERS:
+            after = i + 1
+        order.append(chart.parts[i])
+    return order
+
+
 def strip_extras(text: str) -> str:
     """`text` without comments and without references other than OTL, COM and ODT."""
     return "\n".join(
