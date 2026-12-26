@@ -8,13 +8,14 @@ that changes one fails here first.
 import asyncio
 import json
 import os
+from itertools import accumulate
 from pathlib import Path
 
 import pytest
 
 from jazzbot.charts.humdrum import QUALITIES, Chart, parse
 from jazzbot.harmony.adapter import played
-from jazzbot.harmony.engine import Analysis, HarmonyError, analyze
+from jazzbot.harmony.engine import MAX_NODES, Analysis, HarmonyError, analyze
 
 # Pitch classes written out here, so the test does not reuse the code's tables.
 NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -207,6 +208,29 @@ def test_cancelling_kills_node_which_sees_no_environment(
     # Killed and reaped: a zombie would still answer kill(pid, 0).
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+def test_at_most_max_nodes_run_at_once(tmp_path: Path) -> None:
+    # One Node holds about 70 MB: past the cap a call waits for a free slot rather
+    # than start another.
+    log = tmp_path / "log"
+    path = script(
+        tmp_path,
+        "import { appendFileSync } from 'node:fs';"
+        f"appendFileSync({json.dumps(str(log))}, '+');"
+        f"setTimeout(() => appendFileSync({json.dumps(str(log))}, '-'), 500);",
+    )
+
+    async def burst() -> None:
+        calls = (analyze(ONE, script=path) for _ in range(MAX_NODES + 2))
+        results = await asyncio.gather(*calls, return_exceptions=True)
+        assert all(isinstance(r, HarmonyError) for r in results)  # no output
+
+    asyncio.run(burst())
+    marks = log.read_text()
+    running = list(accumulate(1 if mark == "+" else -1 for mark in marks))
+    assert max(running) == MAX_NODES  # capped, yet still in parallel
+    assert len(marks) == 2 * (MAX_NODES + 2)  # every call ran, none was dropped
 
 
 @pytest.mark.parametrize(
