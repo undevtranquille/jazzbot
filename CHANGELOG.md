@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 (2026-12-26)
+
+### Features
+
+- agent: add transpose_chart tool (#26)
+- rag: store embedded passages in pgvector with make ingest (#27)
+- rag: find the passages nearest a question (#32)
+- agent: add search_docs tool (#33)
+- agent: add analyze_chart tool (#35)
+
 ## 0.4.0 (2026-12-12)
 
 ### Features
