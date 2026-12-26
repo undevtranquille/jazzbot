@@ -214,3 +214,22 @@ def test_cancelling_kills_node_which_sees_no_environment(
     # Killed and reaped: a zombie would still answer kill(pid, 0).
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+@pytest.mark.parametrize(
+    ("node", "error"),
+    [(None, "node not found"), ("not a program", "node did not start")],
+    ids=["missing", "broken"],
+)
+def test_a_node_that_cannot_run_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, node: str | None, error: str
+) -> None:
+    # No node on PATH, or a file named node that the system cannot execute.
+    fake = tmp_path / "node"
+    if node is not None:
+        fake.write_text(node)
+        fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(HarmonyError, match=error) as excinfo:
+        asyncio.run(analyze(ONE, script=tmp_path / "never_run.mjs"))
+    assert excinfo.value.__cause__ is None
