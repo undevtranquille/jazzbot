@@ -14,6 +14,7 @@ help: ## Show this help
 
 install: ## Install locked dependencies and enable the git hooks
 	cd backend && uv sync --locked
+	cd backend/harmony && npm ci
 	cd frontend && npm ci
 	git config core.hooksPath .githooks
 

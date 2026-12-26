@@ -65,3 +65,14 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+
+  # backend/harmony/package.json and package-lock.json: tonal, run by the API.
+  - package-ecosystem: npm
+    directory: /backend/harmony
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope

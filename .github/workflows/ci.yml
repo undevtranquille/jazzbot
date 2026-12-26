@@ -34,7 +34,9 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/harmony/package-lock.json
       # Same entry point as local development: CI runs exactly what `make check` runs.
       - name: Install
         run: make install
@@ -42,6 +44,14 @@ jobs:
       - name: Verify npm signatures
         working-directory: frontend
         run: npm audit signatures
+      # The backend's npm lockfile: tonal, run by the API.
+      - name: Verify npm signatures (harmony)
+        working-directory: backend/harmony
+        run: npm audit signatures
+      # Runtime only (no dev dependencies there): high and critical, as the frontend's.
+      - name: Audit runtime npm dependencies (harmony)
+        working-directory: backend/harmony
+        run: npm audit --omit=dev --audit-level=high
       # Known advisories of the shipped (runtime) tree, high and critical only: dev-only
       # findings never reach the bundle.
       - name: Audit runtime npm dependencies
@@ -114,7 +124,9 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/harmony/package-lock.json
       - name: Install
         run: make install
       # Creates pg_trgm and vector: fails if the service image lacks either.
