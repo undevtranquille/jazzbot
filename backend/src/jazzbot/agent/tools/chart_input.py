@@ -5,20 +5,23 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from jazzbot.agent.tools.contract import ToolRefusal
 from jazzbot.agent.tools.get_chart import ChartFound, ChartNotFound, load_chart
+from jazzbot.charts.grid import GridError, read_grid
 from jazzbot.charts.humdrum import Chart, HumdrumError, parse
 from jazzbot.charts.transpose import Key, key_line, parse_key
 
 MAX_HUMDRUM_CHARS = 20_000  # a lead sheet is a few hundred short lines
+MAX_GRID_CHARS = 2_000  # a typed grid fits in a chat message
 
 # Each says what to do next.
 MESSAGES = {
-    "missing_chart": "give chart_id or humdrum",
-    "both_charts": "give only one of chart_id or humdrum",
+    "missing_chart": "give chart_id, humdrum or chords",
+    "both_charts": "give only one of chart_id, humdrum or chords",
     "unknown_key": "unknown key {text!r}; write a letter A-G, then b or # if any,"
     " then m for minor (Eb, F#m)",
-    "too_large": f"chart too large (max {MAX_HUMDRUM_CHARS} characters)",
+    "too_large": "chart too large (max {limit} characters)",
     "invalid_humdrum": "invalid humdrum: {error}; {fix}",
     "empty_chart": "chart has no chord",
+    "missing_key": "ask the user the key of this chart (Eb, F#m), then call again",
 }
 
 
@@ -26,12 +29,31 @@ def _refuse(reason: str, **values: object) -> ToolRefusal:
     return ToolRefusal(reason, MESSAGES[reason].format(**values))
 
 
-def given_humdrum(chart_id: int | None, humdrum: str | None) -> str:
-    """The chart the user gave, "" if none; exactly one of the two is required."""
-    given = humdrum if humdrum and humdrum.strip() else ""  # blank: not given
-    if (chart_id is None) == (not given):
+def given_chart(chart_id: int | None, humdrum: str | None, chords: str | None) -> str:
+    """The chart the user gave, "" if none; exactly one of the three is required. A
+    blank one is not given."""
+    given = [text for text in (humdrum, chords) if text and text.strip()]
+    if len(given) + (chart_id is not None) != 1:
         raise _refuse("both_charts" if given else "missing_chart")
-    return given
+    return given[0] if given else ""
+
+
+def grid_chart(
+    chords: str | None, given: str, key: Key | None
+) -> tuple[str, list[str]]:
+    """The humdrum to read, and a typed grid's warnings: a grid is read in `key`, which
+    only the user can tell. Grid refusals keep the grid's reasons."""
+    if not (chords and chords.strip()):
+        return given, []
+    if key is None:
+        raise _refuse("missing_key")
+    if len(given) > MAX_GRID_CHARS:
+        raise _refuse("too_large", limit=MAX_GRID_CHARS)
+    try:
+        grid = read_grid(given, key)
+    except GridError as exc:
+        raise ToolRefusal(exc.reason, str(exc)) from exc
+    return grid.text, grid.warnings
 
 
 def key_arg(text: str | None) -> Key | None:
@@ -56,7 +78,7 @@ async def read_chart(
         # The loader read every stored chart: a failure is a data bug, raised.
         chart, found = parse(stored.humdrum), stored
     elif len(given) > MAX_HUMDRUM_CHARS:
-        raise _refuse("too_large")
+        raise _refuse("too_large", limit=MAX_HUMDRUM_CHARS)
     else:
         try:
             chart, found = parse(given, metadata=False), None

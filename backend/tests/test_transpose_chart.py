@@ -51,10 +51,10 @@ def refusal(reason: str, message: str) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        (KEYS, refusal("missing_chart", "give chart_id or humdrum")),
+        (KEYS, refusal("missing_chart", "give chart_id, humdrum or chords")),
         (
-            {"chart_id": 7, "humdrum": BARE, **KEYS},
-            refusal("both_charts", "give only one of chart_id or humdrum"),
+            {"humdrum": BARE, "chords": "C", **KEYS},
+            refusal("both_charts", "give only one of chart_id, humdrum or chords"),
         ),
         (
             {"humdrum": BARE, "target_key": "D"},
@@ -101,6 +101,18 @@ def refusal(reason: str, message: str) -> dict[str, str]:
             refusal("key_mismatch", "chart is in Ebm, not Cm; use source_key Ebm"),
         ),
         ({"chart_id": 99, **KEYS}, {"status": "not_found", "chart_id": 99}),
+        (
+            {"chords": "C | Gx", **KEYS},
+            refusal(
+                "unknown_chord",
+                "unknown chords: bar 2 'Gx' (maybe G): ask the user what they"
+                " meant; do not guess a chord",
+            ),
+        ),
+        (
+            {"chords": "C " * 1001, **KEYS},
+            refusal("too_large", "chart too large (max 2000 characters)"),
+        ),
     ],
     ids=[
         "missing_chart",
@@ -114,6 +126,8 @@ def refusal(reason: str, message: str) -> dict[str, str]:
         "empty_chart",
         "key_mismatch",
         "not_found",
+        "unknown_chord",
+        "grid_too_large",
     ],
 )
 def test_refusal(

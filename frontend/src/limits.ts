@@ -1,7 +1,7 @@
 // The API's caps on a question, mirrored so the client never sends a request that
 // must fail with a 422. Source of truth: backend/src/jazzbot/api/chat.py.
 
-export const MAX_WORDS = 100
+export const MAX_WORDS = 200
 // Characters per message = 10 × the word cap, as in chat.py: what a message
 // costs in tokens, and the cap a single long word without spaces hits.
 export const MAX_CHARS = 10 * MAX_WORDS

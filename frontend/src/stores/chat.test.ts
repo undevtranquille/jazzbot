@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { calls, chatReply, jsonResponse, sentBodies, status, storeToken } from '../testing'
+import { MAX_WORDS } from '../limits'
 import { useChatStore } from './chat'
 
 beforeEach(() => {
@@ -86,7 +87,7 @@ test('blank or over-cap text is not sent', async () => {
   vi.stubGlobal('fetch', fetch)
   const chat = useChatStore()
   await chat.send('   ')
-  await chat.send(Array(101).fill('w').join(' '))
+  await chat.send('w '.repeat(MAX_WORDS + 1))
   expect(fetch).not.toHaveBeenCalled()
   expect(chat.messages).toEqual([])
 })

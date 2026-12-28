@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from jazzbot.agent.tools.chart_input import given_humdrum, key_arg, read_chart
+from jazzbot.agent.tools.chart_input import given_chart, grid_chart, key_arg, read_chart
 from jazzbot.agent.tools.contract import Tool, ToolRefusal
 from jazzbot.agent.tools.get_chart import ChartNotFound
 from jazzbot.charts.transpose import chart_key
@@ -19,15 +19,17 @@ MAX_CHORDS = 200
 
 DESCRIPTION = (
     "Analyze a chord chart's harmony with the tonal library. Give exactly one of:"
-    " chart_id (a stored chart, after get_chart) or humdrum (a chart the user gave,"
-    " written as **jazz as get_chart's description explains). key: only a key the"
-    " user names (Eb, F#m); omitted, the chart's key line is used (key_basis says"
+    " chart_id (a stored chart, after get_chart), chords (a chart the user typed:"
+    " pass it exactly as typed, never rewritten; key required) or humdrum (**jazz"
+    " the user gave). key: only a key the user names (Eb, F#m); omitted, the chart's"
+    " key line is used (key_basis says"
     ' which). Call it once per chart. status "analyzed": key_areas (inferred) and'
     " patterns locate chords by index; each chord has its bar (as played), measure"
     " (as written), section, symbol and readings: every reading tonal gives, in the"
     " key and in each area holding the chord. Present them all and never choose one:"
     " only the melody could decide. A rest (N.C.) has none. Say each warning:"
     " given_key_differs, minor_key (tonal is less reliable in minor),"
+    " meter_assumed, bars_assumed, bass_dropped (how the typed grid was read),"
     " alternatives_lost and fermatas_lost (not analyzed), no_cadence (no pattern"
     ' found). "not_found": as get_chart. "invalid_args": do what its message says,'
     " then call again."
@@ -39,6 +41,7 @@ class AnalyzeChartIn(BaseModel):
 
     chart_id: int | None = Field(None, strict=True, ge=1)  # as get_chart
     humdrum: str | None = None
+    chords: str | None = None
     key: str | None = None
 
 
@@ -89,8 +92,9 @@ def build_analyze_chart(engine: AsyncEngine) -> Tool:
 
     async def analyze_chart(args: AnalyzeChartIn) -> ChartAnalysis | ChartNotFound:
         # In the order of the checks: a call gets the first refusal only.
-        given = given_humdrum(args.chart_id, args.humdrum)
+        given = given_chart(args.chart_id, args.humdrum, args.chords)
         key = key_arg(args.key)
+        given, grid_warnings = grid_chart(args.chords, given, key)
         read = await read_chart(engine, args.chart_id, given)
         if isinstance(read, ChartNotFound):
             return read  # as get_chart
@@ -136,7 +140,7 @@ def build_analyze_chart(engine: AsyncEngine) -> Tool:
                     zip(chords, out.readings, strict=True)
                 )
             ],
-            warnings=[warning for warning, raised in flags.items() if raised],
+            warnings=grid_warnings + [w for w, raised in flags.items() if raised],
         )
 
     return Tool(

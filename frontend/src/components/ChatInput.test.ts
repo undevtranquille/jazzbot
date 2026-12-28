@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
+import { MAX_CHARS, MAX_WORDS } from '../limits'
 import { strings } from '../strings'
 import ChatInput from './ChatInput.vue'
 
@@ -51,41 +52,41 @@ test('disabled: Enter emits nothing and the text stays', async () => {
   expect(w.get('button[type="submit"]').attributes('disabled')).toBeDefined()
 })
 
-test('user cap: 100 words pass, 101 do not, and the text stays', async () => {
+test('user cap: MAX_WORDS words pass, one more does not, and the text stays', async () => {
   const w = mount(ChatInput)
   const box = w.get('textarea')
-  await box.setValue(words(100))
+  await box.setValue(words(MAX_WORDS))
   expect(w.get('[aria-live="polite"]').text()).toBe('')
   expect(w.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
-  await box.setValue(words(101))
-  expect(box.element.value).toBe(words(101)) // never truncated
+  await box.setValue(words(MAX_WORDS + 1))
+  expect(box.element.value).toBe(words(MAX_WORDS + 1)) // never truncated
   expect(w.get('[aria-live="polite"]').text()).toContain(strings.input.tooLong)
-  expect(w.text()).toContain(strings.input.wordCount(101))
+  expect(w.text()).toContain(strings.input.wordCount(MAX_WORDS + 1))
   expect(w.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   await box.trigger('keydown', { key: 'Enter' })
   expect(w.emitted('send')).toBeUndefined()
 })
 
-test('user cap: 1000 characters pass, one word of 1001 does not, and the text stays', async () => {
+test('user cap: MAX_CHARS characters pass, one longer word does not, and the text stays', async () => {
   const w = mount(ChatInput)
   const box = w.get('textarea')
-  await box.setValue('x'.repeat(1000))
+  await box.setValue('x'.repeat(MAX_CHARS))
   expect(w.get('[aria-live="polite"]').text()).toBe('')
   await box.trigger('keydown', { key: 'Enter' })
-  expect(w.emitted('send')).toEqual([['x'.repeat(1000)]])
-  const word = 'x'.repeat(1001)
+  expect(w.emitted('send')).toEqual([['x'.repeat(MAX_CHARS)]])
+  const word = 'x'.repeat(MAX_CHARS + 1)
   await box.setValue(word)
   expect(w.text()).toContain(strings.input.wordCount(1))
   expect(w.get('[aria-live="polite"]').text()).toContain(strings.input.tooManyChars)
   expect(w.get('button[type="submit"]').attributes('disabled')).toBeDefined()
   await box.trigger('keydown', { key: 'Enter' })
-  expect(w.emitted('send')).toHaveLength(1) // still only the 1000-character one
+  expect(w.emitted('send')).toHaveLength(1) // still only the first one
   expect(box.element.value).toBe(word) // never truncated
 })
 
 test('over both caps: only the character error shows', async () => {
   const w = mount(ChatInput)
-  await w.get('textarea').setValue(Array(101).fill('x'.repeat(10)).join(' '))
+  await w.get('textarea').setValue('xxxxxxxxxx '.repeat(MAX_WORDS + 1))
   const status = w.get('[aria-live="polite"]').text()
   expect(status).toContain(strings.input.tooManyChars)
   expect(status).not.toContain(strings.input.tooLong)

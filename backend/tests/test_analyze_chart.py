@@ -78,8 +78,8 @@ def refusal(reason: str, message: str) -> dict[str, str]:
     return {"status": "invalid_args", "reason": reason, "message": message}
 
 
-MISSING = refusal("missing_chart", "give chart_id or humdrum")
-BOTH = refusal("both_charts", "give only one of chart_id or humdrum")
+MISSING = refusal("missing_chart", "give chart_id, humdrum or chords")
+BOTH = refusal("both_charts", "give only one of chart_id, humdrum or chords")
 UNKNOWN_H = refusal(
     "unknown_key",
     "unknown key 'H'; write a letter A-G, then b or # if any, then m for minor (Eb, F#m)",
@@ -126,6 +126,14 @@ TOO_LARGE = refusal("too_large", "chart too large (max 20000 characters)")
         pytest.param(
             {"chart_id": 99}, {"status": "not_found", "chart_id": 99}, id="not_found"
         ),
+        pytest.param(
+            {"chords": "Dm7 | G7"},
+            refusal(
+                "missing_key",
+                "ask the user the key of this chart (Eb, F#m), then call again",
+            ),
+            id="grid_without_key",
+        ),
     ],
 )
 def test_refusal(
@@ -156,8 +164,10 @@ F, DB, DM = ("F major",), ("Db major",), ("D minor",)
         ({"chart_id": 7, "key": "Dm"}, "D minor", "given", ["minor_key", *LOST], {DM}),
         ({"chart_id": 7, "key": "D"}, "D major", "given", ["given_key_differs", *LOST], {("D major", *DM)}),
         ({"humdrum": REPEATED}, "C major", "chart", ["no_cadence"], {("C major",)}),
+        # TWO_AREAS typed: the grid's warnings first.
+        ({"chords": "Gm7 C7 | Fmaj7 | Ebm7 Ab7 | Dbmaj7", "key": "F"}, "F major", "given", ["meter_assumed"], {F, F + DB}),
     ],
-    ids=["chart", "differs", "same_pitch", "minor", "minor_given", "mode", "no_cadence"],
+    ids=["chart", "differs", "same_pitch", "minor", "minor_given", "mode", "no_cadence", "grid"],
 )  # fmt: skip
 def test_key_contexts_and_warnings(
     monkeypatch: pytest.MonkeyPatch,
