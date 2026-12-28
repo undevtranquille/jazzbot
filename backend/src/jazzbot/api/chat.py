@@ -13,7 +13,8 @@ from jazzbot.api.conversations import Conversations
 from jazzbot.llm.gateway import LLMError
 
 # Caps bounding the demo's cost, checked by validation (422) before any LLM call.
-MAX_USER_WORDS = 100
+# 200: a typed chord grid of 32 bars fits.
+MAX_USER_WORDS = 200
 # Char cap = this × word cap, so a long word without spaces is still caught.
 CHARS_PER_WORD = 10
 # A longer reply is cut: it is kept in memory and sent back to the LLM each turn.

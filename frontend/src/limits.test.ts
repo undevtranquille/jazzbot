@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { countWords, overCap } from './limits'
+import { MAX_CHARS, MAX_WORDS, countWords, overCap } from './limits'
 
 const words = (n: number) => Array(n).fill('w').join(' ')
 
@@ -19,14 +19,14 @@ test.each([
   expect(countWords(text)).toBe(n)
 })
 
-test('user cap: 100 words pass, 101 do not', () => {
-  expect(overCap(words(100))).toBe(false)
-  expect(overCap(words(101))).toBe(true)
+test('user cap: MAX_WORDS words pass, one more does not', () => {
+  expect(overCap(words(MAX_WORDS))).toBe(false)
+  expect(overCap(words(MAX_WORDS + 1))).toBe(true)
 })
 
-test('user cap: 1000 characters pass, 1001 do not, counted in code points', () => {
-  expect(overCap('x'.repeat(1000))).toBe(false)
-  expect(overCap('x'.repeat(1001))).toBe(true)
-  // 2000 UTF-16 units, but 1000 code points, as Python's len() counts them.
-  expect(overCap('😀'.repeat(1000))).toBe(false)
+test('user cap: MAX_CHARS characters pass, one more does not, counted in code points', () => {
+  expect(overCap('x'.repeat(MAX_CHARS))).toBe(false)
+  expect(overCap('x'.repeat(MAX_CHARS + 1))).toBe(true)
+  // Twice as many UTF-16 units, but MAX_CHARS code points, as Python's len() counts them.
+  expect(overCap('😀'.repeat(MAX_CHARS))).toBe(false)
 })

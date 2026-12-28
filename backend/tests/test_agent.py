@@ -650,14 +650,20 @@ def test_transpose_chart_by_id(
     assert {"*e:", "2.E:min7"} <= set(result["humdrum"].split("\n"))
 
 
-def test_transpose_chart_by_humdrum(
-    profile: ActiveProfile, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("chart", "warnings"),
+    [
+        ({"humdrum": "**jazz\n*M4/4\n*C:\n1C\n==\n*-\n"}, []),
+        ({"chords": "C"}, ["meter_assumed"]),  # the same chart, typed
+    ],
+)
+def test_transpose_chart_given(
+    profile: ActiveProfile,
+    monkeypatch: pytest.MonkeyPatch,
+    chart: dict[str, str],
+    warnings: list[str],
 ) -> None:
-    arguments = {
-        "humdrum": "**jazz\n*M4/4\n*C:\n1C\n==\n*-\n",
-        "source_key": "C",
-        "target_key": "D",
-    }
+    arguments = {**chart, "source_key": "C", "target_key": "D"}
 
     result = json.loads(transpose_result(profile, monkeypatch, arguments))
 
@@ -672,6 +678,7 @@ def test_transpose_chart_by_humdrum(
         "source": None,
         "license": None,
         "humdrum": "**jazz\n*M4/4\n*D:\n1D\n==\n*-\n",
+        "warnings": warnings,
     }
 
 
