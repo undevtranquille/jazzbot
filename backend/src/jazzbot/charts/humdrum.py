@@ -215,13 +215,13 @@ _TOKEN_RE = re.compile(
 )
 # The simple durations, in whole notes, and how each is written: a rational n%m with one
 # of these values has two writings, so it is refused.
-_SIMPLE = {
+SIMPLE_DURATIONS = {
     Fraction(1, int(n)) * (Fraction(3, 2) if dot else 1): n + dot
     for n in "1248"
     for dot in ("", ".")
 }
 
-_SECTION_RE = re.compile(r"[A-MO-Z][0-9]*|Intro|Verse|Coda|Outro")
+SECTION_RE = re.compile(r"[A-MO-Z][0-9]*|Intro|Verse|Coda|Outro")
 _ENDING_RE = re.compile(r"N[1-9][0-9]*")
 _MARKERS = ("ToCod", "Sign")
 # _is_label then checks each item of the list: a single grammar for labels.
@@ -243,7 +243,7 @@ def _spell(note: str) -> str:
 def _is_label(text: str) -> bool:
     """A section, an ending or a marker."""
     return bool(
-        _SECTION_RE.fullmatch(text) or _ENDING_RE.fullmatch(text) or text in _MARKERS
+        SECTION_RE.fullmatch(text) or _ENDING_RE.fullmatch(text) or text in _MARKERS
     )
 
 
@@ -256,8 +256,10 @@ def _duration(number: int, text: str) -> Fraction:
     if gcd(n, m) != 1:
         raise HumdrumError(number, f"duration {text} is not reduced")
     value = Fraction(m, n)  # Humdrum: n%m is m/n of a whole note
-    if value in _SIMPLE:
-        raise HumdrumError(number, f"duration {text} is written {_SIMPLE[value]}")
+    if value in SIMPLE_DURATIONS:
+        raise HumdrumError(
+            number, f"duration {text} is written {SIMPLE_DURATIONS[value]}"
+        )
     return value
 
 
@@ -389,7 +391,7 @@ class _Reader:
             previous_line, previous = self.labels[-1]
             # An empty ending right before a section names that section as the ending.
             empty_ok = previous in _MARKERS or (
-                _ENDING_RE.fullmatch(previous) and _SECTION_RE.fullmatch(label)
+                _ENDING_RE.fullmatch(previous) and SECTION_RE.fullmatch(label)
             )
             if not empty_ok:
                 raise HumdrumError(previous_line, f"section {previous} is empty")
@@ -551,7 +553,7 @@ class _Reader:
                 continue
             before = [x for x in items[:i] if x not in _MARKERS]
             section = before[-1] if before else ""
-            if not _SECTION_RE.fullmatch(section):
+            if not SECTION_RE.fullmatch(section):
                 raise HumdrumError(
                     list_line, f"ending {item} must follow a section in the list"
                 )
