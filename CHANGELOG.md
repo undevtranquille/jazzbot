@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 (2026-12-28)
+
+### Features
+
+- web: render markdown in replies (#44)
+- charts: read more chord qualities (#45)
+- charts: read a typed chord grid (#46)
+- agent: accept a typed chord grid in chart tools (#47)
+
 ## 0.5.0 (2026-12-26)
 
 ### Features
