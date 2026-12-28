@@ -141,6 +141,31 @@ test('a reload shows the stored conversation', async () => {
   expect(w.text()).toContain('Who was Monk?')
 })
 
+test('a reply shows its markdown; HTML, unsafe links and images stay text', async () => {
+  storeToken()
+  const reply =
+    '**ii-V-I** <b>raw</b> [doc](https://docs.invalid) [bad](javascript:alert(1)) ![pic](https://docs.invalid/x.png)'
+  const messages = [
+    { role: 'user', content: '**as typed**' },
+    { role: 'assistant', content: reply },
+  ]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(jsonResponse(200, { conversation_id: 'c-1', messages })),
+  )
+  const w = mountApp()
+  await flushPromises()
+  expect(w.text()).toContain('**as typed**')
+  expect(w.get('strong').text()).toBe('ii-V-I')
+  expect(w.find('b').exists()).toBe(false)
+  expect(w.text()).toContain('<b>raw</b>')
+  expect(w.findAll('a').map((a) => [a.attributes('href'), a.attributes('rel')])).toEqual([
+    ['https://docs.invalid', 'noopener noreferrer'],
+  ])
+  expect(w.find('img').exists()).toBe(false)
+  expect(w.text()).toContain('pic')
+})
+
 test('quit: Cancel deletes nothing, Yes deletes and goes back to the landing', async () => {
   const fetch = vi
     .fn()

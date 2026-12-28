@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef, watch } from 'vue'
 import type { UiMessage } from '../stores/chat'
+import MarkdownText from './MarkdownText.vue'
 import { strings } from '../strings'
 
 const props = defineProps<{
@@ -35,15 +36,18 @@ onMounted(toBottom)
         class="flex flex-col gap-1"
         :class="message.role === 'user' ? 'items-end' : 'items-start'"
       >
-        <!-- Plain text only: interpolation escapes it, pre-wrap keeps its line breaks. -->
+        <!-- A reply is Markdown; the user's text and errors stay plain (interpolation
+             escapes it, pre-wrap keeps its line breaks). -->
+        <MarkdownText
+          v-if="message.role === 'assistant' && message.status !== 'error'"
+          :text="message.content"
+          class="max-w-[85%] rounded-2xl bg-gray-100 px-4 py-2 break-words text-gray-900"
+        />
         <p
+          v-else
           class="max-w-[85%] rounded-2xl px-4 py-2 break-words whitespace-pre-wrap"
           :class="
-            message.status === 'error'
-              ? 'bg-gray-200 text-gray-700'
-              : message.role === 'user'
-                ? 'bg-blue-700 text-white'
-                : 'bg-gray-100 text-gray-900'
+            message.status === 'error' ? 'bg-gray-200 text-gray-700' : 'bg-blue-700 text-white'
           "
         >
           {{ message.content }}
