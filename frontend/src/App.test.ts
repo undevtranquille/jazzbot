@@ -144,7 +144,7 @@ test('a reload shows the stored conversation', async () => {
 test('a reply shows its markdown; HTML, unsafe links and images stay text', async () => {
   storeToken()
   const reply =
-    '**ii-V-I** <b>raw</b> [doc](https://example.org) [bad](javascript:alert(1)) ![pic](https://example.org/x.png)'
+    '**ii-V-I** <b>raw</b> [doc](https://docs.invalid) [bad](javascript:alert(1)) ![pic](https://docs.invalid/x.png)'
   const messages = [
     { role: 'user', content: '**as typed**' },
     { role: 'assistant', content: reply },
@@ -160,7 +160,7 @@ test('a reply shows its markdown; HTML, unsafe links and images stay text', asyn
   expect(w.find('b').exists()).toBe(false)
   expect(w.text()).toContain('<b>raw</b>')
   expect(w.findAll('a').map((a) => [a.attributes('href'), a.attributes('rel')])).toEqual([
-    ['https://example.org', 'noopener noreferrer'],
+    ['https://docs.invalid', 'noopener noreferrer'],
   ])
   expect(w.find('img').exists()).toBe(false)
   expect(w.text()).toContain('pic')
