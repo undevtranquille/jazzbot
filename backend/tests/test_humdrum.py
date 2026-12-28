@@ -50,6 +50,28 @@ def bars(*chords: str) -> list[str]:
 # --- The quality table -------------------------------------------------------
 
 
+# MusicXML's chord kinds that jazz uses, as degrees: the vocabulary has a writing for
+# each. Left out: the classical kinds (Neapolitan, augmented sixths, Tristan), pedal,
+# power, and major-11th.
+MUSICXML_KINDS = {
+    "major": "1 3 5", "minor": "1 b3 5", "augmented": "1 3 #5",
+    "diminished": "1 b3 b5", "dominant": "1 3 5 b7", "major-seventh": "1 3 5 7",
+    "minor-seventh": "1 b3 5 b7", "diminished-seventh": "1 b3 b5 bb7",
+    "augmented-seventh": "1 3 #5 b7", "half-diminished": "1 b3 b5 b7",
+    "major-minor": "1 b3 5 7", "major-sixth": "1 3 5 6", "minor-sixth": "1 b3 5 6",
+    "dominant-ninth": "1 3 5 b7 9", "major-ninth": "1 3 5 7 9",
+    "minor-ninth": "1 b3 5 b7 9", "dominant-11th": "1 3 5 b7 9 11",
+    "minor-11th": "1 b3 5 b7 9 11", "dominant-13th": "1 3 5 b7 9 13",
+    "major-13th": "1 3 5 7 9 13", "minor-13th": "1 b3 5 b7 9 13",
+    "suspended-second": "1 2 5", "suspended-fourth": "1 4 5",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("kind", sorted(MUSICXML_KINDS))
+def test_vocabulary_covers_musicxml_kinds(kind: str) -> None:
+    assert set(MUSICXML_KINDS[kind].split()) in [set(d) for d in QUALITIES.values()]
+
+
 def test_qualities_injective() -> None:
     # One writing per meaning: two writings never share their degrees.
     for (a, da), (b, db) in combinations(QUALITIES.items(), 2):
@@ -58,8 +80,8 @@ def test_qualities_injective() -> None:
 
 # Base, extension, alterations, suffixes: the order the module's writing rules state.
 _WRITING = re.compile(
-    r"(?P<base>:min|o|\+|h)?(?P<ext>6|69|7|9|11|13|:maj7|:maj9)?"
-    r"(?P<alts>(?:[b#](?:5|6|9|11|13))*)(?:alt)?(?:sus)?(?:add(?:3|9))?"
+    r"(?P<base>:min|o|\+|h)?(?P<ext>6|69|7|9|11|13|:maj7|:maj9|:maj13)?"
+    r"(?P<alts>(?:[b#](?:5|6|9|11|13))*)(?:alt)?(?:sus2?)?(?:add(?:3|9))?"
 )
 _RANK = {"9": 0, "5": 1, "6": 2, "11": 3, "13": 4}
 

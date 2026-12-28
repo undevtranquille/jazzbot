@@ -144,17 +144,20 @@ QUALITIES: dict[str, tuple[str, ...]] = {
         "o": "1 b3 b5",  # diminished triad
         "+": "1 3 #5",  # augmented triad
         "sus": "1 4 5",
+        "sus2": "1 2 5",  # suspended second
         "6": "1 3 5 6",
         ":min6": "1 b3 5 6",
         "69": "1 3 5 6 9",
         ":min69": "1 b3 5 6 9",
         "add9": "1 3 5 9",
+        ":minadd9": "1 b3 5 9",
         ":minb6": "1 b3 5 b6",  # minor triad, added flat sixth
         "7": "1 3 5 b7",
         ":maj7": "1 3 5 7",
         ":min7": "1 b3 5 b7",
         ":min:maj7": "1 b3 5 7",
         "h7": "1 b3 b5 b7",  # half-diminished seventh
+        "h9": "1 b3 b5 b7 9",
         "o7": "1 b3 b5 bb7",  # diminished seventh
         "7sus": "1 4 5 b7",
         "7susadd3": "1 3 4 5 b7",  # suspended fourth, third added
@@ -162,10 +165,13 @@ QUALITIES: dict[str, tuple[str, ...]] = {
         "9": "1 3 5 b7 9",
         ":maj9": "1 3 5 7 9",
         ":min9": "1 b3 5 b7 9",
+        ":min:maj9": "1 b3 5 7 9",
         "9sus": "1 4 5 b7 9",
         "11": "1 3 5 b7 9 11",
         ":min11": "1 b3 5 b7 9 11",
         "13": "1 3 5 b7 9 13",  # eleventh omitted
+        ":maj13": "1 3 5 7 9 13",
+        ":min13": "1 b3 5 b7 9 13",
         "13sus": "1 4 5 b7 9 13",
         "7b5": "1 3 b5 b7",
         "7#5": "1 3 #5 b7",
@@ -181,11 +187,14 @@ QUALITIES: dict[str, tuple[str, ...]] = {
         "7b9#11": "1 3 5 b7 b9 #11",
         "7#9#11": "1 3 5 b7 #9 #11",
         "7b9b13": "1 3 5 b7 b9 b13",
+        "7#9b13": "1 3 5 b7 #9 b13",
         "9#5": "1 3 #5 b7 9",
         "9b5": "1 3 b5 b7 9",
         "9#11": "1 3 5 b7 9 #11",
         "13b9": "1 3 5 b7 b9 13",
+        "13#9": "1 3 5 b7 #9 13",
         "13#11": "1 3 5 b7 9 #11 13",
+        "13b9#11": "1 3 5 b7 b9 #11 13",
         "7b9sus": "1 4 5 b7 b9",
         "7b13sus": "1 4 5 b7 b13",
         ":maj7#5": "1 3 #5 7",
