@@ -19,7 +19,7 @@ from jazzbot.harmony.engine import MAX_NODES, Analysis, HarmonyError, analyze
 
 # Pitch classes written out here, so the test does not reuse the code's tables.
 NATURAL = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-DEGREE = {"1": 0, "3": 4, "4": 5, "5": 7, "6": 9, "7": 11, "9": 2, "11": 5, "13": 9}
+DEGREE = {"1": 0, "2": 2, "3": 4, "4": 5, "5": 7, "6": 9, "7": 11, "9": 2, "11": 5, "13": 9}  # fmt: skip
 # tonal's readings that differ from our degrees, accepted as its margins: the degrees
 # it drops, and the ones it adds.
 MARGINS = {"11": ({"3"}, set()), "7b13": ({"5"}, set()), "7alt": (set(), {"#5", "#9"})}
@@ -72,7 +72,7 @@ ROOTS = [letter + accidental for letter in "CDEFGAB" for accidental in ("", "-",
 
 
 def test_tonal_reads_every_symbol_with_our_notes() -> None:
-    # 53 qualities x 21 roots, alone and over a bass: tonal reads each one with our
+    # Every quality x 21 roots, alone and over a bass: tonal reads each one with our
     # root, bass and notes, its margins aside. Its output (over 1 MB) is also the
     # large-output case.
     tokens = [f"1{r}{q}" for q in QUALITIES for r in ROOTS]

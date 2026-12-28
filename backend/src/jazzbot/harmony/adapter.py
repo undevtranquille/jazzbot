@@ -16,15 +16,16 @@ from jazzbot.charts.transpose import Key
 _SAME = """
     6 69 add9 7 7susadd3 7alt 9 11 13 7b9sus
     7b5 7#5 7b9 7#9 7#11 7b13 9#5 9b5 9#11 13b9 13#11
-    7#9#5 7#9b5 7b9#5 7b9b5 7b9#9 7b9#11 7#9#11 7b9b13
+    7#9#5 7#9b5 7b9#5 7b9b5 7b9#9 7b9#11 7#9#11 7b9b13 7#9b13 13#9 13b9#11 sus2
 """
 TONAL_QUALITY: dict[str, str] = {q: q for q in _SAME.split()} | {
-    "": "", "o": "dim", "+": "aug", "sus": "sus4", "h7": "m7b5", "o7": "dim7",
+    "": "", "o": "dim", "+": "aug", "sus": "sus4", "h7": "m7b5", "h9": "m9b5", "o7": "dim7",
     "7sus": "7sus4", "9sus": "9sus4", "13sus": "13sus4",
     "7b13sus": "7sus4b13",  # tonal's "7b13sus" drops the fifth
     # tonal does not know ":" and reads "-" as minor: :min is m, :maj is maj.
     ":min": "m", ":min6": "m6", ":min69": "m69", ":minb6": "mb6", ":min7": "m7",
-    ":min9": "m9", ":min11": "m11", ":min:maj7": "mMaj7",
+    ":min9": "m9", ":min11": "m11", ":min13": "m13", ":min:maj7": "mMaj7",
+    ":min:maj9": "mMaj9", ":minadd9": "madd9", ":maj13": "maj13",
     ":maj7": "maj7", ":maj9": "maj9", ":maj7#5": "maj7#5", ":maj7#11": "maj7#11",
     ":maj9#11": "maj9#11", ":maj7#9#11": "maj7#9#11",
 }  # fmt: skip
